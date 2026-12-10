@@ -3,7 +3,7 @@
 
 """HCITools - an RVTools-style inventory and health-check tool for Nutanix AHV."""
 
-__version__ = "2.1.1"
+__version__ = "2.2.0"
 TOOL_NAME = "HCITools"
 
 DISCLAIMER_SHORT = "Unofficial community tool - not supported by Nutanix - provided as is, use at your own risk"

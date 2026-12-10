@@ -148,7 +148,10 @@ hcitools -s <server[:port]> [-u <user>] [-p <token>] [-passthroughAuth]
 | `-api auto\|v4\|v3\|v2` | force an API generation | – |
 | `-NoStats` | skip live usage stats (faster on very large estates) | – |
 | `-CACert <pem>` | CA that signed the Prism certificate (certificates are **verified by default**) | – |
-| `-NoVerifySSL` | skip certificate verification. For lab PCs with self-signed certificates only, because credentials could then be intercepted; prints a warning | – |
+| `-PinCert <sha256>` | accept exactly this certificate (SHA-256 fingerprint). For self-signed Prism certificates; safer than `-NoVerifySSL`. Pins stored with `hcitools trust` are used automatically | – |
+| `-NoVerifySSL` | skip certificate verification. For lab PCs only, because credentials could then be intercepted; prints a warning. Prefer `hcitools trust` | – |
+| `-Anonymize` | replace names, IPs, MACs, UUIDs and serials with consistent pseudonyms (`vm-0001`, `host-001`, `10.1.1.x`) and drop annotations, for sharing sizing/health data outside your organisation | – |
+| `-AnonymizeMap <file>` | with `-Anonymize`: also write the pseudonym → original mapping to a private file (never share it with the export) | – |
 | `-PEDirect` | if Prism Central can't proxy to the clusters, connect directly to each cluster's IP (same user/password); off by default | – |
 | `-Proxy <url>` | send Prism traffic through this proxy (proxy environment variables are never used implicitly) | – |
 | `-prefs <json>` | health-check thresholds | – |
@@ -162,6 +165,8 @@ Switches are case-insensitive, and an en dash pasted from documentation (`–u`)
 ```bash
 hcitools cred add -s pc.lab -u svc_hcitools           # store a password in the OS credential store (prompted)
 hcitools cred add -s pc.lab -apikey                   # store an API key;  cred list | remove | check
+hcitools trust -s pc.lab                              # pin a self-signed Prism certificate (shows it, asks to confirm)
+hcitools trust -s pc.lab -fingerprint AB:CD:...       # pin non-interactively, only if it matches;  trust -list | -remove
 hcitools encrypt                                      # RVToolsPasswordEncryption: DPAPI token on Windows
 hcitools merge -input "a.xlsx;b.xlsx" -output all.xlsx   # RVToolsMergeExcelFiles (adds a 'Source file' column)
 hcitools sendmail -SMTPserver smtp.corp -Mailto ops@corp -Mailfrom hcitools@corp -Attachment all.xlsx   # RVToolsSendMail: shows what will be sent, asks to confirm; TLS by default
@@ -217,7 +222,8 @@ Linux cron:
 
 * **No data leaves the machine without an explicit choice.** By default HCITools connects only to the Prism server you name. Email (`sendmail`, with a typed confirmation), direct cluster connections (`-PEDirect`), proxies (`-Proxy`) and the remote GUI (`-AllowRemote`) are all opt-in per run. Administrators can forbid each of them machine-wide with a policy file. Redirects are never followed; proxy environment variables and `.netrc` are ignored; there is no telemetry.
 * **Read-only.** Only GETs and read-only v3 list/groups queries are sent. Use a Prism Viewer account or a read-only API key.
-* **TLS is verified by default.** If your PC uses an internal CA, pass it with `-CACert`. `-NoVerifySSL` (GUI: untick *Verify TLS certificate*) exists for lab systems with self-signed certificates, and it prints a warning.
+* **TLS is verified by default.** If your PC uses an internal CA, pass it with `-CACert`. For a self-signed Prism certificate, **pin it** instead of turning verification off: `hcitools trust -s pc.lab` shows the certificate (a TLS handshake only, nothing is sent) and stores its SHA-256 fingerprint after you type `trust`; later runs accept only that certificate. The GUI offers the same when a certificate can't be verified. If the certificate ever changes, the connection is aborted during the TLS handshake, before the request or any credential is sent. `-NoVerifySSL` (GUI: untick *Verify TLS certificate*) still exists for labs and prints a warning.
+* **Anonymized exports.** `-Anonymize` (GUI: *Export → Anonymize exports*) replaces every name, IP, MAC, UUID, serial and hostname with a consistent pseudonym and removes annotations, so an export can be shared with a partner or vendor for sizing without identifying the customer. Each /24 keeps its own pseudo-subnet, so "same subnet" still reads correctly. The mapping is random per run and is written only if you ask for it (`-AnonymizeMap`). A test checks every export format for any original identifier from the test environment.
 * **No formula injection.** VM names, descriptions and categories can be set by anyone who can edit a VM. In .xlsx exports (including `merge` output) no cell is ever written as a formula, so text such as `=HYPERLINK(...)` stays inert text. In CSV exports, values starting with `= + - @` are prefixed with `'` (OWASP guidance).
 * **Credentials, strongest first:**
   1. **OS credential store** (`hcitools cred add`): Windows Credential Manager, macOS Keychain or Linux Secret Service. Scripts then contain no secret at all.

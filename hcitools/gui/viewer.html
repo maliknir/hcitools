@@ -148,6 +148,7 @@ body.static .live-only{display:none} body.static .static-only{display:initial}
       <div class="sec live-only">Support</div>
       <button class="live-only" data-exp="all:diag" title="API response shapes only: names, IPs and IDs are removed or hashed">Diagnostics for a bug report (redacted)</button>
       <label class="live-only"><input type="checkbox" id="dbcols"> Database column names (-DBColumnNames)</label>
+      <label class="live-only" title="Names, IPs, MACs, UUIDs and serials become consistent pseudonyms (vm-0001, host-001, 10.1.1.x); annotations are removed. For sharing outside your organisation."><input type="checkbox" id="anon"> Anonymize exports (-Anonymize)</label>
     </div>
   </div>
   <button class="hbtn live-only" id="btnPrefs">Preferences</button>
@@ -388,9 +389,13 @@ menu.querySelectorAll("[data-exp]").forEach(b => b.onclick = () => {
   menu.classList.remove("open");
   if(!S.data){ toast("Nothing to export yet"); return; }
   const [scope, fmt] = b.dataset.exp.split(":");
-  if(scope==="view") return exportView();
+  const anon = $("#anon") && $("#anon").checked ? "1" : "0";
+  if(scope==="view"){
+    if(anon==="1"){ toast("The filtered view is exported as shown - use 'Export active tab' for an anonymized file"); return; }
+    return exportView();
+  }
   const tab = scope==="all" ? "all" : S.tab; const db = $("#dbcols").checked ? "1":"0";
-  const a=document.createElement("a"); a.href=`/api/export?fmt=${fmt}&tab=${encodeURIComponent(tab)}&db=${db}&t=${encodeURIComponent(S.token)}`; a.click();
+  const a=document.createElement("a"); a.href=`/api/export?fmt=${fmt}&tab=${encodeURIComponent(tab)}&db=${db}&anon=${anon}&t=${encodeURIComponent(S.token)}`; a.click();
   toast("Preparing download…");
 });
 function exportView(){

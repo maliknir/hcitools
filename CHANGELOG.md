@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-10
+
+### Added
+- **Certificate pinning**, a safer alternative to `-NoVerifySSL` for self-signed Prism certificates:
+  - `hcitools trust -s <server>` shows the certificate (TLS handshake only; nothing is sent) and pins its SHA-256 fingerprint after you type `trust`. `-fingerprint` pins non-interactively, and only if the certificate matches. `-list` and `-remove` manage pins.
+  - Stored pins are used automatically. `-PinCert <sha256>` pins for a single run.
+  - If the certificate doesn't match, the connection is aborted during the TLS handshake, before the request or any credential is sent.
+  - The GUI offers to show and trust the certificate when it can't be verified. It stores the pin only if the server still presents exactly the certificate you confirmed.
+  - With pinning, direct cluster connections (`-PEDirect`) go only to clusters whose certificate is also pinned.
+  - The vSource tab records how TLS was checked (verified, pinned or not verified).
+- **Anonymized exports** (`-Anonymize`; GUI: *Export → Anonymize exports*):
+  - Names, IPv4 addresses, MACs, UUIDs, serials, IQNs and hostnames become consistent pseudonyms across all tabs. Each /24 keeps its own pseudo-subnet, and MACs keep their vendor prefix.
+  - Annotations and descriptions are removed. Sizes, counts, versions and states are kept.
+  - Anonymized JSON exports never include the raw API inventory.
+  - The mapping is random per run and written only with `-AnonymizeMap <file>` (owner-readable only).
+  - A test checks every export format for any original identifier from the test environment.
+
 ## [2.1.1] - 2026-12-10
 
 ### Security
@@ -86,7 +103,8 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 - First release: RVTools-style tabs for Nutanix AHV via Prism Central v4 (v3 fallback) or Prism Element v2. Includes a GUI, an RVTools-compatible CLI, xlsx/csv/html/json exports, vHealth, merge, encrypt, sendmail, and a mock Prism Central.
 
-[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.1.1...HEAD
+[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/maliknir/hcitools/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/maliknir/hcitools/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/maliknir/hcitools/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/maliknir/hcitools/compare/v1.2.2...v2.0.0

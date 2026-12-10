@@ -54,6 +54,8 @@ def metadata_rows(source: dict, extra: dict | None = None) -> list[tuple[str, An
         ("Collected (UTC)", source.get("collected_at")),
         ("Disclaimer", DISCLAIMER),
     ]
+    if source.get("anonymized"):
+        rows.append(("Anonymized", source["anonymized"]))
     for k, v in (extra or {}).items():
         rows.append((k, v))
     return rows

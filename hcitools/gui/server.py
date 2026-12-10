@@ -258,6 +258,10 @@ def make_handler(state: State, token: str, allowed_hosts: set[str] | None = None
             db = q.get("db") == "1"
             if which != "all":
                 tabs = {which: tabs[which]} if which in tabs else {}
+            if q.get("anon") == "1" and fmt != "diag":
+                from ..anonymize import anonymize
+                tabs, src, errs, _ = anonymize(inv, tabs)
+                inv = None  # never ship the raw inventory with an anonymized export
             # build the file in a private temp dir that is always removed, even on error
             with tempfile.TemporaryDirectory(prefix="hciexp") as td:
                 path, ctype = self._build_export(Path(td), fmt, which, tabs, src, errs, inv, db)
@@ -276,6 +280,8 @@ def make_handler(state: State, token: str, allowed_hosts: set[str] | None = None
         def _build_export(tmp, fmt, which, tabs, src, errs, inv, db):
             if fmt == "diag":
                 from ..diagnostics import write as write_diag
+                with state.lock:
+                    inv = state.inventory
                 path = write_diag(state.client, inv, tmp / default_filename(src, "json").replace(
                     "HCITools_", "HCITools_diagnostics_"))
                 return path, "application/json"

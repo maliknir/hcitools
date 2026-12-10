@@ -35,7 +35,7 @@ EXIT_OK, EXIT_ERROR, EXIT_USAGE = 0, 1, 2
 
 # canonical spelling for case-insensitive single-dash switches (RVTools is case-insensitive)
 SWITCHES = ["-s", "-u", "-p", "-c", "-d", "-f", "-passthroughAuth", "-apikey", "-ExcludeCustomAnnotations",
-            "-ExcludeTags", "-DBColumnNames", "-GetFileInfo", "-api", "-NoStats", "-NoPE", "-PEProxyOnly", "-PEDirect", "-PinCert", "-fingerprint", "-list", "-remove", "-Proxy", "-Yes", "-SMTPssl", "-SMTPNoTLS", "-SMTPinsecure", "-Diagnostics", "-VerifySSL", "-NoVerifySSL", "-CACert",
+            "-ExcludeTags", "-DBColumnNames", "-GetFileInfo", "-api", "-NoStats", "-NoPE", "-PEProxyOnly", "-PEDirect", "-PinCert", "-Anonymize", "-AnonymizeMap", "-fingerprint", "-list", "-remove", "-Proxy", "-Yes", "-SMTPssl", "-SMTPNoTLS", "-SMTPinsecure", "-Diagnostics", "-VerifySSL", "-NoVerifySSL", "-CACert",
             "-prefs", "-timeout", "-quiet", "-debug", "-dc", "-input", "-output", "-NoSourceColumn",
             "-SMTPserver", "-SMTPport", "-SMTPuser", "-SMTPpassword", "-SMTPtls", "-Mailto", "-Mailfrom",
             "-Mailsubject", "-Attachment", "-port", "-vms", "-clusters", "-noBrowser", "-host", "-stdin",
@@ -97,6 +97,11 @@ environment: HCITOOLS_USER, HCITOOLS_PASSWORD, HCITOOLS_API_KEY, HCITOOLS_HOME""
                     help="do not export VM descriptions (Annotation columns)")
     ap.add_argument("-ExcludeTags", dest="ex_tags", action="store_true",
                     help="do not export categories (Categories column, vCategory tab)")
+    ap.add_argument("-Anonymize", dest="anon", action="store_true",
+                    help="replace names, IPs, MACs, UUIDs and serials with consistent pseudonyms and drop "
+                         "annotations - for sharing sizing/health data outside your organisation")
+    ap.add_argument("-AnonymizeMap", dest="anon_map", metavar="FILE",
+                    help="with -Anonymize: also write the pseudonym-to-original mapping to FILE (keep it private)")
     ap.add_argument("-DBColumnNames", dest="dbcols", action="store_true",
                     help="use database-friendly column names (vm_uuid instead of 'VM UUID')")
     ap.add_argument("-GetFileInfo", dest="fileinfo", action="store_true",
@@ -251,7 +256,17 @@ def run_export(args) -> int:
         tabs = {only: tabs[only]} if only in tabs else {}
 
     out_dir = Path(args.directory)
-    src, errs = inv["source"], inv["errors"]
+    src, errs, raw = inv["source"], inv["errors"], inv
+    if args.anon_map and not args.anon:
+        print("Error: -AnonymizeMap needs -Anonymize", file=sys.stderr)
+        return EXIT_USAGE
+    if args.anon:
+        from .anonymize import anonymize
+        tabs, src, errs, anon = anonymize(inv, tabs)
+        raw = None  # the raw API inventory is never written to an anonymized JSON export
+        say("Anonymized: names, addresses and IDs replaced with pseudonyms")
+        if args.anon_map:
+            say(f"Wrote the de-anonymization map {anon.write_mapping(args.anon_map).resolve()} - keep it private")
     if fmt == "csv":
         files = write_csv(tabs, out_dir, db_columns=args.dbcols)
         say(f"Wrote {len(files)} csv file(s) to {out_dir.resolve()}")
@@ -265,7 +280,7 @@ def run_export(args) -> int:
         elif fmt == "html":
             write_html(tabs, path, src, errors=errs)
         else:
-            write_json(tabs, path, src, inventory=inv, errors=errs)
+            write_json(tabs, path, src, inventory=raw, errors=errs)
         say(f"Wrote {path.resolve()}")
     if args.diag:
         from .diagnostics import write as write_diag
