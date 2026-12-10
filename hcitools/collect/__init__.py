@@ -61,6 +61,7 @@ def collect(client: PrismClient, api: str = "auto", with_stats: bool = True, pe_
         "collected_at": dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, microsecond=0),
         "duration_s": round(time.time() - t0, 1),
         "api_calls": client.calls,
+        "tls": client.tls_mode,
         "tool": f"{TOOL_NAME} {__version__}",
     })
     src.setdefault("pc_name", client.server)

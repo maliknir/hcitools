@@ -30,6 +30,8 @@ from ..health import run_checks
 from ..prefs import DEFAULTS
 from ..prefs import load as load_prefs
 from ..prefs import save as save_prefs
+from .. import pins
+from ..pins import get as stored_pin
 from ..policy import PolicyError, require
 from ..secret import SecretError, cred_get, cred_list, cred_set, decrypt, store_available
 from ..tabs import build_tabs
@@ -75,7 +77,9 @@ def _collect_job(state: State, params: dict) -> None:
                 raise ValueError(f"No password entered and none stored for {user}@{server}")
             progress("Using the password stored in the OS credential store")
         client = PrismClient(server, user, pwd or "", key,
-                             verify_ssl=(params.get("cacert") or True) if params.get("verify", True) else False, timeout=int(params.get("timeout") or 60),
+                             verify_ssl=(params.get("cacert") or True) if params.get("verify", True) else False,
+                             pin=(stored_pin(server) if params.get("verify", True) else None),
+                             timeout=int(params.get("timeout") or 60),
                              progress=progress)
         inv = collect(client, api=params.get("api") or "auto", with_stats=not params.get("nostats"),
                       pe_data=not params.get("nope"), pe_direct=bool(params.get("pedirect")))
@@ -97,7 +101,10 @@ def _collect_job(state: State, params: dict) -> None:
                              "exclude_tags": bool(params.get("exclude_tags"))}
             state.rebuild()
             state.job.update(running=False, done=True)
-    except (ApiError, SecretError, ValueError, PolicyError) as exc:
+    except ApiError as exc:
+        with state.lock:
+            state.job.update(running=False, error=str(exc), cert_error=exc.cert_error)
+    except (SecretError, ValueError, PolicyError) as exc:
         with state.lock:
             state.job.update(running=False, error=str(exc))
     except Exception as exc:  # noqa: BLE001
@@ -201,6 +208,27 @@ def make_handler(state: State, token: str, allowed_hosts: set[str] | None = None
                 body = json.loads(self.rfile.read(n) or b"{}")
             except ValueError:
                 return self._json(400, {"error": "bad JSON"})
+            if u.path == "/api/certificate":
+                # show the certificate a server presents (TLS handshake only, nothing is sent)
+                try:
+                    info = pins.fetch(str(body.get("server", "")))
+                    info["pretty"] = pins.pretty(info["sha256"])
+                    info["trusted"] = pins.get(str(body.get("server", ""))) == info["sha256"]
+                    return self._json(200, info)
+                except pins.PinError as exc:
+                    return self._json(400, {"error": str(exc)})
+            if u.path == "/api/trust":
+                # pin only the exact fingerprint the user was shown and confirmed
+                server, fp = str(body.get("server", "")), str(body.get("sha256", ""))
+                try:
+                    current = pins.fetch(server)
+                    if current["sha256"] != pins.normalize(fp):
+                        return self._json(409, {"error": "The server now presents a different certificate than the "
+                                                         "one you confirmed - not trusted."})
+                    pins.store(server, current["sha256"], current.get("subject", ""))
+                    return self._json(200, {"ok": True})
+                except pins.PinError as exc:
+                    return self._json(400, {"error": str(exc)})
             if u.path == "/api/connect":
                 with state.lock:
                     if state.job["running"]:

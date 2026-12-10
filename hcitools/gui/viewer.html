@@ -117,6 +117,8 @@ footer b{color:var(--ink);font-weight:600}
 .help code{font-family:var(--mono);background:#f1f4f8;padding:1px 5px;border-radius:4px;font-size:12px}
 .disc{color:#7a6a3a;font-size:11.5px}
 .disc-box{background:var(--warn-bg);border:1px solid #f0dca0;border-radius:8px;padding:9px 11px;color:#5c4a12!important}
+.certbox{border:1px solid #f0dca0;background:var(--warn-bg);border-radius:8px;padding:10px 12px;margin-top:8px;font-size:12.5px;color:#4a3b0c}
+.certbox pre{background:#fff;border:1px solid #eadfba;border-radius:6px;padding:8px;font:12px/1.5 var(--mono);white-space:pre-wrap;margin:8px 0}
 .toast{position:fixed;bottom:40px;left:50%;transform:translateX(-50%);background:#0f1d33;color:#fff;padding:9px 16px;border-radius:8px;font-size:12.5px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:200}
 .toast.show{opacity:1}
 .live-only{} .static-only{display:none}
@@ -194,6 +196,12 @@ body.static .live-only{display:none} body.static .static-only{display:initial}
     <div class="sub" id="cStored" style="padding:2px 0 0;display:none"></div>
     <div class="log" id="cLog"></div>
     <div class="err" id="cErr"></div>
+    <div class="certbox" id="cCert" style="display:none">
+      <b>The server's certificate isn't signed by a trusted authority (common for Prism).</b>
+      Check the fingerprint below against one you got from a trusted source (e.g. your administrator, or the Prism UI on a trusted machine), then trust exactly this certificate. Future connections will refuse any other certificate. Nothing has been sent to the server.
+      <pre id="cCertInfo"></pre>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button class="mbtn" id="cCertNo">Cancel</button><button class="mbtn primary" id="cCertYes">I checked it: trust &amp; connect</button></div>
+    </div>
   </div>
   <div class="foot"><button class="mbtn" data-close>Cancel</button><button class="mbtn primary" id="cGo">Connect</button></div>
 </div></div>
@@ -439,12 +447,25 @@ function startCollect(p){
 function poll(){
   api("/api/status").then(st => {
     $("#cLog").textContent = st.log.join("\n"); $("#cLog").scrollTop=1e9;
-    if(st.error) return fail(st.error);
+    if(st.error){ fail(st.error); if(st.cert_error) offerTrust(); return; }
     if(st.running) return setTimeout(poll, 400);
     S.connecting=false; $("#cGo").disabled=false;
     return api("/api/data").then(d => { setData(d); $("#mConnect").classList.remove("show"); toast(`Collected ${d.tabs.find(t=>t.name==="vInfo").rows.length} VMs`); });
   }).catch(e=>fail(e.message));
 }
+let pendingCert=null;
+function offerTrust(){
+  const server=$("#cServer").value.trim();
+  api("/api/certificate",{method:"POST",body:JSON.stringify({server})}).then(c=>{
+    pendingCert={server, sha256:c.sha256};
+    $("#cCertInfo").textContent=`Server:      ${c.server}\nSubject:     ${c.subject||"?"}\nIssuer:      ${c.issuer||"?"}${c.self_signed?"  (self-signed)":""}\nValid until: ${c.not_after||"?"}\nSHA-256:     ${c.pretty}`;
+    $("#cErr").style.display="none"; $("#cCert").style.display="block";
+  }).catch(e=>toast(e.message));
+}
+$("#cCertNo").onclick=()=>{ $("#cCert").style.display="none"; pendingCert=null; };
+$("#cCertYes").onclick=()=>{ if(!pendingCert) return;
+  api("/api/trust",{method:"POST",body:JSON.stringify(pendingCert)}).then(()=>{ $("#cCert").style.display="none"; toast("Certificate pinned for "+pendingCert.server); pendingCert=null; $("#cGo").click(); })
+    .catch(e=>{ $("#cCert").style.display="none"; fail(e.message); }); };
 function fail(msg){ S.connecting=false; $("#cGo").disabled=false; const e=$("#cErr"); e.textContent=msg; e.style.display="block"; }
 
 // ----------------------------------------------------------- preferences

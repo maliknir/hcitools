@@ -633,6 +633,7 @@ def build_tabs(inv: dict, health_rows: list[dict] | None = None, exclude_annotat
         ("Duration (s)", lambda s: s.get("duration_s")),
         ("API calls", lambda s: s.get("api_calls")),
         ("Warnings", lambda s: len(inv["errors"])),
+        ("TLS", lambda s: s.get("tls")),
         ("Prism Element access", lambda s: s.get("pe_access")),
         ("vDisk to container links", lambda s: s.get("disk_container_links")),
         ("Collected by", lambda s: s.get("tool")),

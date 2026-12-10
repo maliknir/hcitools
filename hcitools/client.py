@@ -24,10 +24,11 @@ log = logging.getLogger("hcitools")
 
 
 class ApiError(Exception):
-    def __init__(self, message: str, status: int | None = None, url: str = ""):
+    def __init__(self, message: str, status: int | None = None, url: str = "", cert_error: bool = False):
         super().__init__(message)
         self.status = status
         self.url = url
+        self.cert_error = cert_error
 
 
 class PrismClient:
@@ -42,6 +43,7 @@ class PrismClient:
         retries: int = 3,
         progress: Callable[[str], None] | None = None,
         proxy: str | None = None,
+        pin: str | None = None,
     ):
         server = server.strip().rstrip("/")
         if server.startswith("http://") or server.startswith("https://"):
@@ -68,7 +70,22 @@ class PrismClient:
             self.session.headers["X-ntnx-api-key"] = api_key
         elif username is not None:
             self.session.auth = (username, password or "")
+        self.pin = None
+        if pin:
+            # Pinned: the CA chain is irrelevant (usually self-signed); the exact certificate is checked
+            # by fingerprint inside the TLS handshake instead - see pins.PinnedAdapter.
+            from .pins import PinnedAdapter, normalize
+
+            self.pin = normalize(pin)
+            self.session.mount("https://", PinnedAdapter(self.pin))
+            verify_ssl = False
         self.session.verify = verify_ssl
+        if self.pin:
+            self.tls_mode = f"pinned certificate SHA-256 {self.pin[:16]}…"
+        elif verify_ssl is False:
+            self.tls_mode = "NOT verified (-NoVerifySSL)"
+        else:
+            self.tls_mode = "verified (CA bundle)" if isinstance(verify_ssl, str) else "verified (system CAs)"
         if verify_ssl is False:
             try:
                 import urllib3
@@ -92,10 +109,16 @@ class PrismClient:
                 resp = self.session.request(method, url, params=params, json=json, timeout=self.timeout,
                                             verify=self.session.verify, allow_redirects=False)
             except requests.exceptions.SSLError as exc:
+                if self.pin:
+                    raise ApiError(
+                        f"CERTIFICATE MISMATCH for {self.base}: the server presented a different certificate than "
+                        f"the pinned one, so nothing was sent. If the certificate was replaced legitimately, "
+                        f"re-check it and run 'hcitools trust -s {self.server}' again. Details: {exc}",
+                        None, url, cert_error=True) from exc
                 raise ApiError(
-                    f"TLS certificate of {self.base} could not be verified. Pass the CA that signed it with "
-                    f"-CACert <pem> (recommended), or accept the risk with -NoVerifySSL / untick 'Verify TLS "
-                    f"certificate' in the GUI (lab only). Details: {exc}", None, url
+                    f"TLS certificate of {self.base} could not be verified (self-signed?). Check and trust it "
+                    f"with 'hcitools trust -s {self.server}' (or -PinCert <SHA-256>), or pass its CA with "
+                    f"-CACert <pem>. Details: {exc}", None, url, cert_error=True
                 ) from exc
             except requests.exceptions.RequestException as exc:
                 last_exc = exc

@@ -35,7 +35,7 @@ EXIT_OK, EXIT_ERROR, EXIT_USAGE = 0, 1, 2
 
 # canonical spelling for case-insensitive single-dash switches (RVTools is case-insensitive)
 SWITCHES = ["-s", "-u", "-p", "-c", "-d", "-f", "-passthroughAuth", "-apikey", "-ExcludeCustomAnnotations",
-            "-ExcludeTags", "-DBColumnNames", "-GetFileInfo", "-api", "-NoStats", "-NoPE", "-PEProxyOnly", "-PEDirect", "-Proxy", "-Yes", "-SMTPssl", "-SMTPNoTLS", "-SMTPinsecure", "-Diagnostics", "-VerifySSL", "-NoVerifySSL", "-CACert",
+            "-ExcludeTags", "-DBColumnNames", "-GetFileInfo", "-api", "-NoStats", "-NoPE", "-PEProxyOnly", "-PEDirect", "-PinCert", "-fingerprint", "-list", "-remove", "-Proxy", "-Yes", "-SMTPssl", "-SMTPNoTLS", "-SMTPinsecure", "-Diagnostics", "-VerifySSL", "-NoVerifySSL", "-CACert",
             "-prefs", "-timeout", "-quiet", "-debug", "-dc", "-input", "-output", "-NoSourceColumn",
             "-SMTPserver", "-SMTPport", "-SMTPuser", "-SMTPpassword", "-SMTPtls", "-Mailto", "-Mailfrom",
             "-Mailsubject", "-Attachment", "-port", "-vms", "-clusters", "-noBrowser", "-host", "-stdin",
@@ -80,7 +80,7 @@ credentials (most secure first):
   HCITOOLS_PASSWORD / HCITOOLS_API_KEY  environment variables
   -p <plain password>                   discouraged: visible in history / process list
 
-other commands: hcitools gui | merge | encrypt | cred | sendmail | mock   (hcitools <command> -h)
+other commands: hcitools gui | merge | encrypt | cred | trust | sendmail | mock   (hcitools <command> -h)
 environment: HCITOOLS_USER, HCITOOLS_PASSWORD, HCITOOLS_API_KEY, HCITOOLS_HOME""")
     ap.add_argument("-s", dest="server", required=True, help="Prism Central (or Prism Element) FQDN/IP[:port]")
     ap.add_argument("-u", dest="user", help="user name (Prism Viewer role is enough)")
@@ -118,6 +118,9 @@ environment: HCITOOLS_USER, HCITOOLS_PASSWORD, HCITOOLS_API_KEY, HCITOOLS_HOME""
                     help="also write a redacted HCITools_diagnostics_*.json (API response shapes, no names/IPs) "
                          "to attach to bug reports")
     ap.add_argument("-CACert", dest="cacert", help="CA bundle (PEM) that signed the Prism certificate")
+    ap.add_argument("-PinCert", dest="pincert", metavar="SHA256",
+                    help="trust exactly this certificate (SHA-256 fingerprint, e.g. from 'hcitools trust'). "
+                         "Pins saved with 'hcitools trust' are used automatically.")
     ap.add_argument("-NoVerifySSL", dest="noverify", action="store_true",
                     help="do NOT verify the TLS certificate (self-signed lab certs; exposes credentials to MITM)")
     ap.add_argument("-VerifySSL", dest="verify_compat", action="store_true",
@@ -207,9 +210,18 @@ def run_export(args) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_USAGE
 
-    if args.noverify and args.cacert:
-        print("Error: -CACert and -NoVerifySSL are mutually exclusive", file=sys.stderr)
+    if sum(bool(x) for x in (args.noverify, args.cacert, args.pincert)) > 1:
+        print("Error: use only one of -CACert, -PinCert and -NoVerifySSL", file=sys.stderr)
         return EXIT_USAGE
+    pin = None
+    if not args.noverify and not args.cacert:
+        from .pins import PinError, get as stored_pin, normalize
+
+        try:
+            pin = normalize(args.pincert) if args.pincert else stored_pin(args.server)
+        except PinError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return EXIT_USAGE
     try:
         if args.noverify:
             require("allow_insecure_tls")
@@ -225,7 +237,7 @@ def run_export(args) -> int:
         print("WARNING: TLS certificate verification is disabled (-NoVerifySSL). Credentials can be "
               "intercepted by anyone able to intercept traffic to this Prism instance.", file=sys.stderr)
     client = PrismClient(args.server, user, pwd, key, verify_ssl=verify, timeout=args.timeout, progress=say,
-                         proxy=args.proxy)
+                         proxy=args.proxy, pin=pin)
     try:
         inv = collect(client, api=args.api, with_stats=not args.nostats, pe_data=not args.nope,
                       pe_direct=args.pedirect)
@@ -306,6 +318,67 @@ def cmd_encrypt(argv) -> int:
              "machine could recover it. 'hcitools cred add' uses the OS keychain instead.")
     print(encrypt(pwd))
     return EXIT_OK
+
+
+def cmd_trust(argv) -> int:
+    """Show a server's certificate and, after confirmation, pin it (trust on first use)."""
+    from . import pins
+
+    ap = argparse.ArgumentParser(
+        prog="hcitools trust",
+        description="Pin a Prism certificate instead of disabling verification. Shows the certificate the server "
+                    "presents (only a TLS handshake - no credentials are sent), asks you to confirm, and stores "
+                    "its SHA-256 fingerprint. Later connections to that server accept only this certificate.",
+        epilog="Compare the fingerprint with one obtained out of band (e.g. from the Prism UI on a trusted "
+               "machine, or from your administrator) before typing 'trust'.\n\n"
+               "  hcitools trust -s pc.lab\n  hcitools trust -s pc.lab -fingerprint AB:CD:...   (non-interactive)\n"
+               "  hcitools trust -list\n  hcitools trust -s pc.lab -remove",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("-s", dest="server")
+    ap.add_argument("-fingerprint", help="expected SHA-256: store the pin only if the server presents exactly this")
+    ap.add_argument("-list", action="store_true", help="show stored pins")
+    ap.add_argument("-remove", action="store_true", help="forget the pin for -s")
+    a = ap.parse_args(_normalize(argv))
+    if a.list:
+        items = pins.all_pins()
+        if not items:
+            print("No pinned certificates.")
+        for k, v in sorted(items.items()):
+            print(f"{k:32s} {pins.pretty(v['sha256'])}  (trusted {v.get('trusted_utc', '?')})")
+        return EXIT_OK
+    if not a.server:
+        ap.error("-s is required")
+    if a.remove:
+        print("Removed." if pins.remove(a.server) else "No pin stored for that server.")
+        return EXIT_OK
+    try:
+        info = pins.fetch(a.server)
+        print(pins.describe(info))
+        if a.fingerprint:
+            if pins.normalize(a.fingerprint) != info["sha256"]:
+                print("Error: the server presents a DIFFERENT certificate than the expected fingerprint - "
+                      "not trusted.", file=sys.stderr)
+                return EXIT_ERROR
+        else:
+            if not sys.stdin.isatty():
+                print("Error: confirmation required - run interactively or pass -fingerprint", file=sys.stderr)
+                return EXIT_USAGE
+            try:
+                answer = input("Type 'trust' to pin this certificate for this server: ")
+            except (EOFError, KeyboardInterrupt):
+                answer = ""
+            if answer.strip().lower() != "trust":
+                print("Cancelled - nothing stored.", file=sys.stderr)
+                return EXIT_USAGE
+        prev = pins.get(a.server)
+        pins.store(a.server, info["sha256"], info.get("subject", ""))
+        if prev and prev != info["sha256"]:
+            print("NOTE: this replaced a different, previously trusted certificate.", file=sys.stderr)
+        print(f"Pinned. Connections to {pins.key(a.server)} now accept only this certificate.")
+        return EXIT_OK
+    except pins.PinError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
 
 
 def cmd_cred(argv) -> int:
@@ -488,7 +561,8 @@ def cmd_mock(argv) -> int:
     return EXIT_OK
 
 
-SUBCOMMANDS = {"gui": cmd_gui, "merge": cmd_merge, "encrypt": cmd_encrypt, "cred": cmd_cred, "sendmail": cmd_sendmail,
+SUBCOMMANDS = {"gui": cmd_gui, "merge": cmd_merge, "encrypt": cmd_encrypt, "cred": cmd_cred, "trust": cmd_trust,
+               "sendmail": cmd_sendmail,
                "mock": cmd_mock}
 
 

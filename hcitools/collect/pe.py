@@ -41,10 +41,19 @@ def getter_for_cluster(client: PrismClient, cluster: dict, allow_direct: bool = 
         reasons.append(f"PC proxy: {exc}")
     ip = cluster.get("external_ip")
     auth = client.session.auth
+    if allow_direct and ip and auth and client.pin:
+        from ..pins import get as stored_pin
+
+        if not stored_pin(ip):
+            reasons.append(f"direct {ip}: no trusted certificate stored for it (run 'hcitools trust -s {ip}')")
+            ip = None
     if allow_direct and ip and auth:
         try:
+            from ..pins import get as stored_pin
+
             pe = PrismClient(ip, auth[0], auth[1], None, verify_ssl=client.session.verify,
-                             timeout=min(client.timeout, 30), retries=1, proxy=client.proxy)
+                             timeout=min(client.timeout, 30), retries=1, proxy=client.proxy,
+                             pin=stored_pin(ip) if client.pin else None)
             c = pe.get(f"{V2}/cluster/")
             if _norm(c.get("uuid")) == _norm(uuid):
                 return (lambda path, params=None: pe.get(f"{V2}{path}", params=params)), f"direct {ip}"
