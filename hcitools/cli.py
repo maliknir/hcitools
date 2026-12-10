@@ -424,7 +424,11 @@ def cmd_sendmail(argv) -> int:
         if not sys.stdin.isatty():
             print("Error: confirmation required - run interactively or add -Yes", file=sys.stderr)
             return EXIT_USAGE
-        if input("Type 'send' to confirm: ").strip().lower() != "send":
+        try:
+            answer = input("Type 'send' to confirm: ")
+        except (EOFError, KeyboardInterrupt):  # no usable input (e.g. NUL on Windows looks like a TTY): fail closed
+            answer = ""
+        if answer.strip().lower() != "send":
             print("Cancelled - nothing was sent.", file=sys.stderr)
             return EXIT_USAGE
 
