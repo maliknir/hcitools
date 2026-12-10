@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # HCITools: security review and data-handling statement
 
-**Version reviewed:** 2.1.0 · **Date:** 2026-12-10 · **Audience:** security teams evaluating HCITools for sensitive environments
+**Version reviewed:** 2.1.1 · **Date:** 2026-12-10 · **Audience:** security teams evaluating HCITools for sensitive environments
 
 > HCITools is an unofficial community tool, provided "as is" without warranty (Apache License 2.0). This document describes how it is designed and tested. It is **not** an independent penetration test or a certification.
 
@@ -51,6 +51,7 @@ There is nothing else. In particular:
 | Redirects are not followed, and the API key never reaches the redirect target | `test_redirects_are_not_followed` |
 | `sendmail` sends nothing without confirmation, and refuses plaintext SMTP | `test_sendmail_needs_confirmation`, `test_sendmail_refuses_plaintext_when_starttls_missing` |
 | Admin policy blocks e-mail, insecure TLS, direct cluster connections, proxies and remote GUI; an unreadable policy file blocks everything | `test_policy_*`, `test_unreadable_policy_fails_closed` |
+| Users can't lift the machine policy through environment variables, and a tampered (writable) policy file denies everything | `test_user_cannot_lift_the_machine_policy`, `test_writable_machine_policy_denies_everything` |
 | The HTML report contains the no-network policy and no external resources | `test_html_report_cannot_load_anything_external` |
 | Export files are private (Linux/macOS) | `test_exports_are_private_files` |
 | Untrusted workbooks given to `merge` can't trigger XML bombs or XXE (defusedxml) | `test_merge_rejects_xml_entity_bombs` |
@@ -87,7 +88,20 @@ An administrator can forbid optional features for every user of a machine by cre
 }
 ```
 
-With this file in place, HCITools can only read from the Prism server the user names, over verified TLS, and write files locally. If the file exists but can't be parsed, **every** optional feature is denied (fail closed). `hcitools -h` lists the flags these settings control.
+With this file in place, HCITools can only read from the Prism server the user names, over verified TLS, and write files locally.
+
+**The policy can't be switched off by the user:**
+* The location comes from the OS, not from environment variables (on Windows, `%ProgramData%` is resolved through the Windows API).
+* The `HCITOOLS_POLICY` variable can only **add** restrictions for one run; it can never re-enable something the machine policy denies.
+* **Fail closed:** if the file exists but can't be parsed, every optional feature is denied. On Linux/macOS everything is also denied unless the file is owned by root and not writable by group or others.
+* **Windows:** create the folder as an administrator and remove write access for ordinary users. Otherwise a user could pre-create the folder and keep control over it:
+
+  ```bat
+  mkdir "%ProgramData%\HCITools"
+  icacls "%ProgramData%\HCITools" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Users:(OI)(CI)RX"
+  ```
+
+`hcitools -h` lists the flags these settings control.
 
 ## 6. Recommended setup for sensitive customers
 

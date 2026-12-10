@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-10
+
+### Security
+- **Fixed: users could bypass the machine policy.** Setting `HCITOOLS_POLICY` (or changing `%ProgramData%` on Windows) pointed HCITools at a different, permissive file. Now the machine policy always applies, its location comes from the OS, and `HCITOOLS_POLICY` can only add restrictions.
+- On Linux/macOS, a machine policy file that isn't root-owned, or is group/world-writable, now denies all optional features.
+
 ## [2.1.0] - 2026-12-10
 
 ### Security
@@ -80,7 +86,8 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 - First release: RVTools-style tabs for Nutanix AHV via Prism Central v4 (v3 fallback) or Prism Element v2. Includes a GUI, an RVTools-compatible CLI, xlsx/csv/html/json exports, vHealth, merge, encrypt, sendmail, and a mock Prism Central.
 
-[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/maliknir/hcitools/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/maliknir/hcitools/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/maliknir/hcitools/compare/v1.2.2...v2.0.0
 [1.2.2]: https://github.com/maliknir/hcitools/compare/v1.2.1...v1.2.2

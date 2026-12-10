@@ -280,3 +280,39 @@ def test_merge_rejects_xml_entity_bombs(tmp_path):
         exc = exc.__cause__ or exc.__context__
     assert any("Forbidden" in name for name in chain), chain  # defusedxml refused the entity declaration
     assert not Path(tmp_path / "out.xlsx").exists()
+
+
+def test_user_cannot_lift_the_machine_policy(egress, tmp_path, monkeypatch):
+    """HCITOOLS_POLICY (or a changed ProgramData variable) must never re-enable a denied feature."""
+    from hcitools import policy
+
+    machine = tmp_path / "machine.json"
+    machine.write_text(json.dumps({"allow_email": False}))
+    if os.name != "nt":
+        if os.geteuid() != 0:
+            pytest.skip("needs root to create a root-owned policy file")
+        os.chmod(machine, 0o644)
+    monkeypatch.setattr(policy, "_MACHINE_PATH_OVERRIDE", machine)
+    monkeypatch.setenv("HCITOOLS_POLICY", str(tmp_path / "permissive-does-not-exist.json"))
+    monkeypatch.setenv("ProgramData", str(tmp_path / "elsewhere"))
+    assert policy.load()["allow_email"] is False
+    (tmp_path / "permissive.json").write_text(json.dumps({"allow_email": True}))
+    monkeypatch.setenv("HCITOOLS_POLICY", str(tmp_path / "permissive.json"))
+    assert policy.load()["allow_email"] is False          # can't loosen
+    (tmp_path / "stricter.json").write_text(json.dumps({"allow_proxy": False}))
+    monkeypatch.setenv("HCITOOLS_POLICY", str(tmp_path / "stricter.json"))
+    pol = policy.load()
+    assert pol["allow_email"] is False and pol["allow_proxy"] is False   # can tighten
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX ownership check")
+def test_writable_machine_policy_denies_everything(tmp_path, monkeypatch):
+    from hcitools import policy
+
+    machine = tmp_path / "machine.json"
+    machine.write_text(json.dumps({"allow_email": True}))
+    os.chmod(machine, 0o666)  # anyone could have edited it
+    monkeypatch.setattr(policy, "_MACHINE_PATH_OVERRIDE", machine)
+    monkeypatch.delenv("HCITOOLS_POLICY", raising=False)
+    pol = policy.load()
+    assert not any(pol[k] for k in policy.KEYS) and "denied" in pol["_error"]
