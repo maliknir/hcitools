@@ -129,7 +129,8 @@ def _machine_id() -> str:
             pass
     if platform.system() == "Darwin":
         try:
-            out = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"],
+            # fixed absolute command without user input
+            out = subprocess.run(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"],  # nosec B603
                                  capture_output=True, text=True, timeout=5).stdout
             for line in out.splitlines():
                 if "IOPlatformUUID" in line:

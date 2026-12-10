@@ -5,6 +5,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page (GUI and the standalone HTML report) may load nothing from anywhere else: no scripts, styles,
+     fonts, images or connections to other hosts. Data stays on this machine. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta name="referrer" content="no-referrer">
 <title>HCITools</title>
 <style>
 :root{
@@ -183,6 +188,7 @@ body.static .live-only{display:none} body.static .static-only{display:initial}
       <label class="chk"><input type="checkbox" id="cExAnnot"> Exclude annotations</label>
       <label class="chk"><input type="checkbox" id="cExTags"> Exclude categories</label>
       <label class="chk" title="Protection domains, PD snapshots with reclaimable space, and vDisk placement come from each cluster (via Prism Central, or the cluster VIP with the same user/password)"><input type="checkbox" id="cPE" checked> Collect PD snapshots from clusters</label>
+      <label class="chk" title="Only if Prism Central's proxy is unavailable: connect directly to each cluster IP reported by Prism Central, sending the same user/password there. Off by default."><input type="checkbox" id="cPEDirect"> Allow direct cluster connections</label>
       <label class="chk" id="cRememberWrap" title="Saved only after a successful login, in Windows Credential Manager / macOS Keychain / Linux Secret Service"><input type="checkbox" id="cRemember"> Remember in OS credential store</label>
     </div>
     <div class="sub" id="cStored" style="padding:2px 0 0;display:none"></div>
@@ -419,7 +425,7 @@ let lastParams=null;
 $("#cGo").onclick = () => {
   const p = {server:$("#cServer").value.trim(), user:$("#cUser").value.trim(), password:$("#cPass").value, apikey:$("#cKey").value.trim(),
              api:$("#cApi").value, timeout:+$("#cTimeout").value||60, verify:$("#cVerify").checked, nostats:$("#cNoStats").checked,
-             exclude_annotations:$("#cExAnnot").checked, exclude_tags:$("#cExTags").checked, remember:$("#cRemember").checked, nope:!$("#cPE").checked};
+             exclude_annotations:$("#cExAnnot").checked, exclude_tags:$("#cExTags").checked, remember:$("#cRemember").checked, nope:!$("#cPE").checked, pedirect:$("#cPEDirect").checked};
   if(!p.server){ $("#cErr").textContent="Enter the Prism Central address."; $("#cErr").style.display="block"; return; }
   if(!p.apikey && !p.user && !storedFor(p.server).some(e=>e.kind==="apikey")){ $("#cErr").textContent="Enter a user name and password, or an API key."; $("#cErr").style.display="block"; return; }
   try{ const {password, apikey, ...keep} = p; localStorage.setItem("hcitools.conn", JSON.stringify(keep)); }catch(e){}

@@ -31,4 +31,6 @@ PyInstaller.__main__.run([
     # keyring discovers its OS backends through package entry points and submodules
     "--collect-submodules", "keyring",
     "--copy-metadata", "keyring",
+    # openpyxl only protects against XML attacks when defusedxml is importable
+    "--collect-submodules", "defusedxml",
 ])

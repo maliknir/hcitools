@@ -28,7 +28,7 @@ def detect_api(client: PrismClient) -> str:
 
 
 def collect(client: PrismClient, api: str = "auto", with_stats: bool = True, pe_data: bool = True,
-            pe_direct: bool = True) -> dict:
+            pe_direct: bool = False) -> dict:
     t0 = time.time()
     client.progress(f"Connecting to {client.base}")
     if api == "auto":

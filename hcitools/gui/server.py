@@ -10,6 +10,7 @@ session token (passed once in the URL), so other users/sites cannot drive it.
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import sys
 import tempfile
@@ -29,6 +30,7 @@ from ..health import run_checks
 from ..prefs import DEFAULTS
 from ..prefs import load as load_prefs
 from ..prefs import save as save_prefs
+from ..policy import PolicyError, require
 from ..secret import SecretError, cred_get, cred_list, cred_set, decrypt, store_available
 from ..tabs import build_tabs
 
@@ -53,6 +55,10 @@ def _collect_job(state: State, params: dict) -> None:
         with state.lock:
             state.job["log"].append(msg)
     try:
+        if not params.get("verify", True):
+            require("allow_insecure_tls")
+        if params.get("pedirect"):
+            require("allow_pe_direct")
         server = params["server"]
         user = (params.get("user") or "").strip() or None
         typed_pwd = params.get("password") or ""
@@ -72,7 +78,7 @@ def _collect_job(state: State, params: dict) -> None:
                              verify_ssl=(params.get("cacert") or True) if params.get("verify", True) else False, timeout=int(params.get("timeout") or 60),
                              progress=progress)
         inv = collect(client, api=params.get("api") or "auto", with_stats=not params.get("nostats"),
-                      pe_data=not params.get("nope"))
+                      pe_data=not params.get("nope"), pe_direct=bool(params.get("pedirect")))
         if params.get("remember"):
             # only after a successful login, so a mistyped password is never stored
             try:
@@ -91,7 +97,7 @@ def _collect_job(state: State, params: dict) -> None:
                              "exclude_tags": bool(params.get("exclude_tags"))}
             state.rebuild()
             state.job.update(running=False, done=True)
-    except (ApiError, SecretError, ValueError) as exc:
+    except (ApiError, SecretError, ValueError, PolicyError) as exc:
         with state.lock:
             state.job.update(running=False, error=str(exc))
     except Exception as exc:  # noqa: BLE001
@@ -102,9 +108,9 @@ def _collect_job(state: State, params: dict) -> None:
 
 SECURITY_HEADERS = {
     # the viewer is a single self-contained page: no third-party origins at all
-    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-                               "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
-                               "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                               "img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                               "form-action 'none'",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",  # download URLs carry the session token
@@ -231,7 +237,8 @@ def make_handler(state: State, token: str, allowed_hosts: set[str] | None = None
                 fname = path.name
             self.send_response(200)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            safe = re.sub(r"[^A-Za-z0-9._-]", "_", fname)[:150]  # no quotes / CR / LF from user-typed server names
+            self.send_header("Content-Disposition", f'attachment; filename="{safe}"')
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -273,6 +280,8 @@ def make_handler(state: State, token: str, allowed_hosts: set[str] | None = None
 
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+# Used only to recognise a wildcard -host value; binding to it still requires -AllowRemote and the policy.
+WILDCARD = {"0.0.0.0", "::"}  # nosec B104
 
 
 def serve(host: str = "127.0.0.1", port: int = 0, open_browser: bool = True, allow_remote: bool = False,
@@ -283,6 +292,12 @@ def serve(host: str = "127.0.0.1", port: int = 0, open_browser: bool = True, all
     from ..tlsutil import cert_fingerprint, self_signed_cert
 
     remote = host not in LOOPBACK
+    if remote:
+        try:
+            require("allow_remote_gui")
+        except PolicyError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
     if remote and not allow_remote:
         print(f"Refusing to listen on {host}: the GUI handles Prism credentials and is meant for this machine only.\n"
               "If you really need remote access, add -AllowRemote (the GUI is then served over HTTPS).",
@@ -295,7 +310,7 @@ def serve(host: str = "127.0.0.1", port: int = 0, open_browser: bool = True, all
     state = State()
     token = secrets.token_urlsafe(24)
     use_tls = remote or bool(cert)
-    display_host = "127.0.0.1" if not remote else (socket.getfqdn() if host in ("0.0.0.0", "::") else host)
+    display_host = "127.0.0.1" if not remote else (socket.getfqdn() if host in WILDCARD else host)
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
 
     class Server(ThreadingHTTPServer):
@@ -311,7 +326,7 @@ def serve(host: str = "127.0.0.1", port: int = 0, open_browser: bool = True, all
         tmpdir = tempfile.mkdtemp(prefix="hcigui")
         if not cert:
             sans = sorted({display_host, socket.gethostname(), "localhost", "127.0.0.1"}
-                          | ({host} if host not in ("0.0.0.0", "::") else set()))
+                          | ({host} if host not in WILDCARD else set()))
             cert, key = self_signed_cert(tmpdir, display_host, sans)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2

@@ -41,6 +41,7 @@ class PrismClient:
         timeout: int = 60,
         retries: int = 3,
         progress: Callable[[str], None] | None = None,
+        proxy: str | None = None,
     ):
         server = server.strip().rstrip("/")
         if server.startswith("http://") or server.startswith("https://"):
@@ -56,6 +57,12 @@ class PrismClient:
         self.retries = retries
         self.progress = progress or (lambda msg: None)
         self.session = requests.Session()
+        # Never pick up network settings implicitly: HTTP(S)_PROXY / ALL_PROXY variables, .netrc
+        # credentials and CA-bundle variables are ignored. Traffic goes straight to the server the
+        # user named, or through a proxy only when one is given explicitly (-Proxy).
+        self.session.trust_env = False
+        self.session.proxies = {"http": proxy, "https": proxy} if proxy else {}
+        self.proxy = proxy
         self.session.headers.update({"Accept": "application/json", "Content-Type": "application/json"})
         if api_key:
             self.session.headers["X-ntnx-api-key"] = api_key
@@ -80,8 +87,10 @@ class PrismClient:
             try:
                 self.calls += 1
                 # pass verify explicitly: requests lets REQUESTS_CA_BUNDLE override session.verify otherwise
+                # allow_redirects=False: a redirect could otherwise carry the API-key header or the
+                # Basic-auth credentials (on same-host redirects) somewhere the user never named.
                 resp = self.session.request(method, url, params=params, json=json, timeout=self.timeout,
-                                            verify=self.session.verify)
+                                            verify=self.session.verify, allow_redirects=False)
             except requests.exceptions.SSLError as exc:
                 raise ApiError(
                     f"TLS certificate of {self.base} could not be verified. Pass the CA that signed it with "
@@ -98,6 +107,11 @@ class PrismClient:
                 log.debug("HTTP %s on %s, retrying in %ss", resp.status_code, url, wait)
                 time.sleep(min(wait, 30))
                 continue
+            if 300 <= resp.status_code < 400:
+                raise ApiError(f"Server answered with a redirect (HTTP {resp.status_code}) to "
+                               f"{resp.headers.get('Location', '?')!r} - not followed, so credentials are never "
+                               f"sent to a server you did not name. Point -s at the final address instead.",
+                               resp.status_code, url)
             if resp.status_code == 401:
                 raise ApiError("Authentication failed (HTTP 401) - check user/password or API key", 401, url)
             if resp.status_code == 403:

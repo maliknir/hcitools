@@ -21,6 +21,10 @@ from .safe import defuse_worksheet
 
 def merge_xlsx(inputs: list[str | Path], output: str | Path, add_source_column: bool = True,
                progress=print) -> Path:
+    import openpyxl.xml
+
+    if not openpyxl.xml.DEFUSEDXML:  # fail closed: never parse untrusted XML without XML-bomb/XXE protection
+        raise RuntimeError("defusedxml is required to merge workbooks safely (pip install defusedxml)")
     sheets: dict[str, dict] = {}  # name -> {"cols": [..], "rows": [dict]}
     order: list[str] = []
     for f in inputs:

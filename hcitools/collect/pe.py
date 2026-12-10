@@ -28,7 +28,7 @@ def _norm(u: str | None) -> str:
     return u.split("::")[-1]  # PD vm_id can be "<cluster>::<uuid>" on some versions
 
 
-def getter_for_cluster(client: PrismClient, cluster: dict, allow_direct: bool = True) -> tuple[Getter | None, str]:
+def getter_for_cluster(client: PrismClient, cluster: dict, allow_direct: bool = False) -> tuple[Getter | None, str]:
     uuid = cluster.get("uuid", "")
     reasons = []
     try:
@@ -44,15 +44,17 @@ def getter_for_cluster(client: PrismClient, cluster: dict, allow_direct: bool = 
     if allow_direct and ip and auth:
         try:
             pe = PrismClient(ip, auth[0], auth[1], None, verify_ssl=client.session.verify,
-                             timeout=min(client.timeout, 30), retries=1)
+                             timeout=min(client.timeout, 30), retries=1, proxy=client.proxy)
             c = pe.get(f"{V2}/cluster/")
             if _norm(c.get("uuid")) == _norm(uuid):
                 return (lambda path, params=None: pe.get(f"{V2}{path}", params=params)), f"direct {ip}"
             reasons.append(f"{ip} is a different cluster")
         except ApiError as exc:
             reasons.append(f"direct {ip}: {exc}")
-    elif not auth:
+    elif allow_direct and not auth:
         reasons.append("API-key login cannot be used on Prism Element (needs user/password)")
+    elif not allow_direct and ip:
+        reasons.append("direct connection to the cluster not attempted (opt in with -PEDirect)")
     return None, "; ".join(reasons)
 
 
@@ -125,7 +127,7 @@ def collect_cluster(get: Getter, cluster: dict, inv: dict, vm_by_uuid: dict, vm_
         record_error(inv, f"virtual disks ({cname})", exc)
 
 
-def collect_from_pc(client: PrismClient, inv: dict, allow_direct: bool = True) -> None:
+def collect_from_pc(client: PrismClient, inv: dict, allow_direct: bool = False) -> None:
     vm_by_uuid = {_norm(v["uuid"]): v for v in inv["vms"]}
     vm_by_name = {(v["cluster_name"], v["name"]): v for v in inv["vms"]}
     routes = []

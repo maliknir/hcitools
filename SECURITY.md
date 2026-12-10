@@ -22,4 +22,4 @@ Every release executable has a signed build-provenance attestation (also attache
 gh attestation verify HCITools-windows-x64.exe --repo maliknir/hcitools
 ```
 
-See the *Security* section of the README for how credentials, TLS and exports are handled.
+For a full description of data flows, outbound connections, the admin policy file and how each guarantee is tested, see [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md). See also the *Security* section of the README for how credentials, TLS and exports are handled.

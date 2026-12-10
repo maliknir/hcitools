@@ -29,12 +29,13 @@ import sys
 from pathlib import Path
 
 from . import DISCLAIMER, DISCLAIMER_SHORT, TOOL_NAME, __version__
+from .policy import PolicyError, require
 
 EXIT_OK, EXIT_ERROR, EXIT_USAGE = 0, 1, 2
 
 # canonical spelling for case-insensitive single-dash switches (RVTools is case-insensitive)
 SWITCHES = ["-s", "-u", "-p", "-c", "-d", "-f", "-passthroughAuth", "-apikey", "-ExcludeCustomAnnotations",
-            "-ExcludeTags", "-DBColumnNames", "-GetFileInfo", "-api", "-NoStats", "-NoPE", "-PEProxyOnly", "-Diagnostics", "-VerifySSL", "-NoVerifySSL", "-CACert",
+            "-ExcludeTags", "-DBColumnNames", "-GetFileInfo", "-api", "-NoStats", "-NoPE", "-PEProxyOnly", "-PEDirect", "-Proxy", "-Yes", "-SMTPssl", "-SMTPNoTLS", "-SMTPinsecure", "-Diagnostics", "-VerifySSL", "-NoVerifySSL", "-CACert",
             "-prefs", "-timeout", "-quiet", "-debug", "-dc", "-input", "-output", "-NoSourceColumn",
             "-SMTPserver", "-SMTPport", "-SMTPuser", "-SMTPpassword", "-SMTPtls", "-Mailto", "-Mailfrom",
             "-Mailsubject", "-Attachment", "-port", "-vms", "-clusters", "-noBrowser", "-host", "-stdin",
@@ -106,8 +107,13 @@ environment: HCITOOLS_USER, HCITOOLS_PASSWORD, HCITOOLS_API_KEY, HCITOOLS_HOME""
     ap.add_argument("-NoPE", dest="nope", action="store_true",
                     help="do not contact the clusters (Prism Element) for protection domains, PD snapshots and "
                          "reclaimable space")
-    ap.add_argument("-PEProxyOnly", dest="peproxyonly", action="store_true",
-                    help="reach clusters only through Prism Central's proxy, never directly on their VIP")
+    ap.add_argument("-PEDirect", dest="pedirect", action="store_true",
+                    help="if Prism Central's proxy is unavailable, also connect directly to each cluster's IP "
+                         "(as reported by Prism Central) with the same user/password. Off by default.")
+    ap.add_argument("-PEProxyOnly", dest="peproxyonly", action="store_true", help=argparse.SUPPRESS)  # now default
+    ap.add_argument("-Proxy", dest="proxy", metavar="URL",
+                    help="send Prism traffic through this HTTP(S) proxy. Proxy environment variables are never "
+                         "used implicitly.")
     ap.add_argument("-Diagnostics", dest="diag", action="store_true",
                     help="also write a redacted HCITools_diagnostics_*.json (API response shapes, no names/IPs) "
                          "to attach to bug reports")
@@ -204,14 +210,25 @@ def run_export(args) -> int:
     if args.noverify and args.cacert:
         print("Error: -CACert and -NoVerifySSL are mutually exclusive", file=sys.stderr)
         return EXIT_USAGE
+    try:
+        if args.noverify:
+            require("allow_insecure_tls")
+        if args.pedirect:
+            require("allow_pe_direct")
+        if args.proxy:
+            require("allow_proxy")
+    except PolicyError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     verify = args.cacert or (not args.noverify)
     if not verify:
         print("WARNING: TLS certificate verification is disabled (-NoVerifySSL). Credentials can be "
               "intercepted by anyone able to intercept traffic to this Prism instance.", file=sys.stderr)
-    client = PrismClient(args.server, user, pwd, key, verify_ssl=verify, timeout=args.timeout, progress=say)
+    client = PrismClient(args.server, user, pwd, key, verify_ssl=verify, timeout=args.timeout, progress=say,
+                         proxy=args.proxy)
     try:
         inv = collect(client, api=args.api, with_stats=not args.nostats, pe_data=not args.nope,
-                      pe_direct=not args.peproxyonly)
+                      pe_direct=args.pedirect)
     except ApiError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_ERROR
@@ -257,7 +274,17 @@ def cmd_merge(argv) -> int:
     ap.add_argument("-NoSourceColumn", action="store_true", help="do not add the 'Source file' column")
     a = ap.parse_args(argv)
     files = [f for chunk in a.input for f in chunk.split(";") if f.strip()]
-    merge_xlsx(files, a.output, add_source_column=not a.NoSourceColumn)
+    try:
+        merge_xlsx(files, a.output, add_source_column=not a.NoSourceColumn)
+    except Exception as exc:  # noqa: BLE001 - untrusted input: report, never crash with a traceback
+        chain, e = [], exc
+        while e is not None:
+            chain.append(type(e).__name__)
+            e = e.__cause__ or e.__context__
+        why = ("it contains XML entity declarations (possible XML bomb / XXE) - refused"
+               if any("Forbidden" in n for n in chain) else str(exc))
+        print(f"Error: cannot merge: {why}", file=sys.stderr)
+        return EXIT_ERROR
     return EXIT_OK
 
 
@@ -339,35 +366,93 @@ def cmd_cred(argv) -> int:
 
 
 def cmd_sendmail(argv) -> int:
+    """E-mail export files - the only feature that sends data to a destination other than Prism.
+
+    Safeguards: it must be invoked explicitly, can be forbidden machine-wide (policy allow_email),
+    shows exactly what will be sent and to whom and asks for confirmation (-Yes for unattended
+    jobs), and encrypts the SMTP connection with a *verified* certificate unless told otherwise.
+    """
     import smtplib
+    import ssl
     from email.message import EmailMessage
 
-    ap = argparse.ArgumentParser(prog="hcitools sendmail", description="Mail export files (like RVToolsSendMail)")
+    ap = argparse.ArgumentParser(prog="hcitools sendmail", description="Mail export files (like RVToolsSendMail). "
+                                 "Shows what will be sent and asks for confirmation unless -Yes is given.")
     ap.add_argument("-SMTPserver", required=True)
-    ap.add_argument("-SMTPport", type=int, default=25)
+    ap.add_argument("-SMTPport", type=int, help="default 587 (STARTTLS), 465 with -SMTPssl, 25 with -SMTPNoTLS")
     ap.add_argument("-SMTPuser")
-    ap.add_argument("-SMTPpassword")
-    ap.add_argument("-SMTPtls", action="store_true")
+    ap.add_argument("-SMTPpassword", help="token from 'hcitools encrypt' (or HCITOOLS_SMTP_PASSWORD)")
+    ap.add_argument("-SMTPssl", action="store_true", help="implicit TLS (SMTPS, port 465)")
+    ap.add_argument("-SMTPtls", action="store_true", help=argparse.SUPPRESS)  # STARTTLS is now the default
+    ap.add_argument("-SMTPNoTLS", action="store_true",
+                    help="send UNENCRYPTED (only for a relay on a trusted network; also needs -Yes or a prompt)")
+    ap.add_argument("-SMTPinsecure", action="store_true", help="do not verify the mail server's TLS certificate")
     ap.add_argument("-Mailto", required=True, help="recipients separated by ';'")
     ap.add_argument("-Mailfrom", required=True)
     ap.add_argument("-Mailsubject", default=f"{TOOL_NAME} export")
     ap.add_argument("-Attachment", action="append", default=[], help="file to attach (repeatable, or ';'-separated)")
+    ap.add_argument("-Yes", action="store_true", help="do not ask for confirmation (scheduled tasks)")
     a = ap.parse_args(_normalize(argv))
-    msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = a.Mailfrom, ", ".join(a.Mailto.split(";")), a.Mailsubject
-    files = [f for chunk in a.Attachment for f in chunk.split(";") if f]
-    msg.set_content(f"{TOOL_NAME} export attached ({len(files)} file(s)).")
+    try:
+        require("allow_email")
+        if a.SMTPinsecure or a.SMTPNoTLS:
+            require("allow_insecure_tls")
+    except PolicyError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    if a.SMTPssl and a.SMTPNoTLS:
+        print("Error: -SMTPssl and -SMTPNoTLS are mutually exclusive", file=sys.stderr)
+        return EXIT_USAGE
+
+    recipients = [r.strip() for r in a.Mailto.split(";") if r.strip()]
+    files = [Path(f) for chunk in a.Attachment for f in chunk.split(";") if f]
+    missing = [str(f) for f in files if not f.is_file()]
+    if missing:
+        print(f"Error: attachment not found: {', '.join(missing)}", file=sys.stderr)
+        return EXIT_USAGE
+    port = a.SMTPport or (465 if a.SMTPssl else 25 if a.SMTPNoTLS else 587)
+    mode = "implicit TLS" if a.SMTPssl else ("NO ENCRYPTION" if a.SMTPNoTLS else "STARTTLS")
+    if a.SMTPinsecure and not a.SMTPNoTLS:
+        mode += ", certificate NOT verified"
+
+    print(f"About to send {len(files)} file(s) OUTSIDE this machine:", file=sys.stderr)
     for f in files:
-        p = Path(f)
+        print(f"  {f.name}  ({f.stat().st_size:,} bytes)", file=sys.stderr)
+    print(f"  to:   {', '.join(recipients)}\n  via:  {a.SMTPserver}:{port} ({mode})", file=sys.stderr)
+    print("  Exports contain sensitive infrastructure data (names, IPs, MACs, serial numbers).", file=sys.stderr)
+    if not a.Yes:
+        if not sys.stdin.isatty():
+            print("Error: confirmation required - run interactively or add -Yes", file=sys.stderr)
+            return EXIT_USAGE
+        if input("Type 'send' to confirm: ").strip().lower() != "send":
+            print("Cancelled - nothing was sent.", file=sys.stderr)
+            return EXIT_USAGE
+
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = a.Mailfrom, ", ".join(recipients), a.Mailsubject
+    msg.set_content(f"{TOOL_NAME} export attached ({len(files)} file(s)).\n\n{DISCLAIMER}")
+    for p in files:
         msg.add_attachment(p.read_bytes(), maintype="application", subtype="octet-stream", filename=p.name)
-    with smtplib.SMTP(a.SMTPserver, a.SMTPport, timeout=60) as s:
-        if a.SMTPtls:
-            s.starttls()
+    ctx = ssl.create_default_context()
+    if a.SMTPinsecure:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    smtp_cls = smtplib.SMTP_SSL if a.SMTPssl else smtplib.SMTP
+    kwargs = {"context": ctx} if a.SMTPssl else {}
+    with smtp_cls(a.SMTPserver, port, timeout=60, **kwargs) as s:
+        if not a.SMTPssl and not a.SMTPNoTLS:
+            s.ehlo()
+            if not s.has_extn("starttls"):
+                print("Error: the mail server does not offer STARTTLS - refusing to send unencrypted "
+                      "(use -SMTPssl, or -SMTPNoTLS for a trusted relay)", file=sys.stderr)
+                return EXIT_ERROR
+            s.starttls(context=ctx)
+            s.ehlo()
         if a.SMTPuser:
             from .secret import decrypt
             s.login(a.SMTPuser, decrypt(a.SMTPpassword or os.environ.get("HCITOOLS_SMTP_PASSWORD", "")))
         s.send_message(msg)
-    print(f"Mail sent to {a.Mailto}")
+    print(f"Mail sent to {', '.join(recipients)}")
     return EXIT_OK
 
 
@@ -404,6 +489,10 @@ SUBCOMMANDS = {"gui": cmd_gui, "merge": cmd_merge, "encrypt": cmd_encrypt, "cred
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(os, "umask"):
+        # Exports, diagnostics, settings and certificates are created readable by this user only
+        # (Linux/macOS). On Windows, files inherit the folder's ACL - keep exports in a private folder.
+        os.umask(0o077)
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
         return cmd_gui([])

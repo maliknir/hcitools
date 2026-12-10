@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-10
+
+### Security
+- **No outbound connection without an explicit choice.** By default HCITools connects only to the Prism server the user names:
+  - **Direct connections to cluster IPs are now opt-in** (`-PEDirect` / GUI checkbox). Previously they were attempted automatically when the Prism Central proxy failed, sending the same credentials to IPs reported by Prism Central.
+  - **HTTP redirects are no longer followed.** A redirect could otherwise carry the API-key header to another host.
+  - **Proxy environment variables and `.netrc` are ignored.** Use `-Proxy` to set a proxy explicitly.
+- **`sendmail`:** lists files, sizes, recipients and server, and requires typing `send` (`-Yes` for scheduled jobs). It uses STARTTLS with a verified certificate by default (new `-SMTPssl`, `-SMTPNoTLS`, `-SMTPinsecure`) and refuses to fall back to plaintext.
+- **Machine-wide policy file** (`policy.json`) lets administrators forbid e-mail, the remote GUI, direct cluster connections, insecure TLS and proxies. It fails closed if unreadable.
+- **The GUI and HTML report can load nothing from the network:** a strict Content-Security-Policy is embedded in the page and sent as a header, and DNS prefetching is off.
+- **`merge` parses untrusted workbooks with defusedxml**, which blocks XML bombs and XXE. It fails closed if defusedxml is missing.
+- **Exports, diagnostics and settings are created owner-readable only** on Linux/macOS.
+- **The GUI download filename is sanitised**, and `ioreg` is called by absolute path.
+- **Socket-level egress tests** prove that a full export connects only to the named server. bandit and pip-audit now run in CI.
+- `docs/SECURITY-REVIEW.md`: a data-handling statement for security teams.
+
+### Removed
+- `-PEProxyOnly` (now the default behaviour; the flag is still accepted and ignored).
+
 ## [2.0.0] - 2026-12-04
 
 ### Changed
@@ -61,7 +80,8 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 - First release: RVTools-style tabs for Nutanix AHV via Prism Central v4 (v3 fallback) or Prism Element v2. Includes a GUI, an RVTools-compatible CLI, xlsx/csv/html/json exports, vHealth, merge, encrypt, sendmail, and a mock Prism Central.
 
-[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/maliknir/hcitools/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/maliknir/hcitools/compare/v1.2.2...v2.0.0
 [1.2.2]: https://github.com/maliknir/hcitools/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/maliknir/hcitools/compare/v1.2.0...v1.2.1

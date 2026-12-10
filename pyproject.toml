@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hcitools"
-version = "2.0.0"
+version = "2.1.0"
 description = "RVTools-style inventory, export and health checks for Nutanix AHV (Prism Central v4/v3, Prism Element v2)"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -15,12 +15,13 @@ dependencies = [
   "openpyxl>=3.1",
   "cryptography>=41",
   "keyring>=24",
+  "defusedxml>=0.7",   # openpyxl uses it automatically to parse untrusted workbooks (merge) safely
 ]
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
 build = ["pyinstaller>=6", "cyclonedx-bom>=5"]
-dev = ["pyflakes>=3", "reuse>=5"]
+dev = ["pyflakes>=3", "reuse>=5", "bandit>=1.7", "pip-audit>=2.7"]
 
 [project.scripts]
 hcitools = "hcitools.cli:main"

@@ -43,6 +43,15 @@ jobs:
       - name: REUSE compliance
         if: runner.os == 'Linux'
         run: reuse lint
+      - name: Security lint (bandit)
+        if: runner.os == 'Linux'
+        # mock.py is the test double with its fake credentials; tests are excluded for the same reason
+        run: bandit -q -r hcitools -x hcitools/mock.py -ll
+      - name: Known vulnerabilities in dependencies (pip-audit)
+        if: runner.os == 'Linux'
+        run: |
+          pip-audit -r requirements/runtime.lock --require-hashes --disable-pip --progress-spinner off
+          pip-audit -r requirements/ci.lock --require-hashes --disable-pip --progress-spinner off
       - name: Runtime lock matches build lock
         if: runner.os == 'Linux'
         shell: python

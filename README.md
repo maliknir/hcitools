@@ -149,6 +149,8 @@ hcitools -s <server[:port]> [-u <user>] [-p <token>] [-passthroughAuth]
 | `-NoStats` | skip live usage stats (faster on very large estates) | – |
 | `-CACert <pem>` | CA that signed the Prism certificate (certificates are **verified by default**) | – |
 | `-NoVerifySSL` | skip certificate verification. For lab PCs with self-signed certificates only, because credentials could then be intercepted; prints a warning | – |
+| `-PEDirect` | if Prism Central can't proxy to the clusters, connect directly to each cluster's IP (same user/password); off by default | – |
+| `-Proxy <url>` | send Prism traffic through this proxy (proxy environment variables are never used implicitly) | – |
 | `-prefs <json>` | health-check thresholds | – |
 | `-dc <name>` | value for the Datacenter column | – |
 | `-timeout`, `-quiet`, `-debug` | | – |
@@ -162,7 +164,7 @@ hcitools cred add -s pc.lab -u svc_hcitools           # store a password in the 
 hcitools cred add -s pc.lab -apikey                   # store an API key;  cred list | remove | check
 hcitools encrypt                                      # RVToolsPasswordEncryption: DPAPI token on Windows
 hcitools merge -input "a.xlsx;b.xlsx" -output all.xlsx   # RVToolsMergeExcelFiles (adds a 'Source file' column)
-hcitools sendmail -SMTPserver smtp.corp -Mailto ops@corp -Mailfrom hcitools@corp -Attachment all.xlsx   # RVToolsSendMail
+hcitools sendmail -SMTPserver smtp.corp -Mailto ops@corp -Mailfrom hcitools@corp -Attachment all.xlsx   # RVToolsSendMail: shows what will be sent, asks to confirm; TLS by default
 hcitools mock -api v4 -port 9440                      # demo Prism (admin / nutanix/4u, or API key demo-key)
 ```
 
@@ -179,7 +181,7 @@ foreach ($pc in "pc-tlv.corp","pc-hfa.corp") {
   hcitools -s $pc -u svc_hcitools -c ExportAll2xlsx -d $out -f "$pc.xlsx" -quiet   # no secret in the script
 }
 hcitools merge -input ((Get-ChildItem $out\*.xlsx).FullName -join ';') -output "$out\all.xlsx"
-hcitools sendmail -SMTPserver smtp.corp -Mailto "infra@corp" -Mailfrom "hcitools@corp" -Attachment "$out\all.xlsx"
+hcitools sendmail -SMTPserver smtp.corp -Mailto "infra@corp" -Mailfrom "hcitools@corp" -Attachment "$out\all.xlsx" -Yes   # -Yes: no prompt in a scheduled task
 ```
 
 Linux cron:
@@ -211,6 +213,9 @@ Linux cron:
 
 ## Security
 
+> **For security teams:** [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) lists every outbound connection, the automated tests that enforce each guarantee, the machine-wide policy file, and the known limitations.
+
+* **No data leaves the machine without an explicit choice.** By default HCITools connects only to the Prism server you name. Email (`sendmail`, with a typed confirmation), direct cluster connections (`-PEDirect`), proxies (`-Proxy`) and the remote GUI (`-AllowRemote`) are all opt-in per run. Administrators can forbid each of them machine-wide with a policy file. Redirects are never followed; proxy environment variables and `.netrc` are ignored; there is no telemetry.
 * **Read-only.** Only GETs and read-only v3 list/groups queries are sent. Use a Prism Viewer account or a read-only API key.
 * **TLS is verified by default.** If your PC uses an internal CA, pass it with `-CACert`. `-NoVerifySSL` (GUI: untick *Verify TLS certificate*) exists for lab systems with self-signed certificates, and it prints a warning.
 * **No formula injection.** VM names, descriptions and categories can be set by anyone who can edit a VM. In .xlsx exports (including `merge` output) no cell is ever written as a formula, so text such as `=HYPERLINK(...)` stays inert text. In CSV exports, values starting with `= + - @` are prefixed with `'` (OWASP guidance).
@@ -245,7 +250,7 @@ Linux cron:
 
 * **EC recovery points** (Leap / protection policies) come from Prism Central. Nutanix's APIs don't report their reclaimable space, so that column stays empty for them.
 * **PD snapshots** come from each cluster. *Reclaimable MiB* is Nutanix's `exclusive_usage_in_bytes`, which is the space freed if **only that snapshot** is deleted. Data shared between snapshots isn't counted for any one of them, so a protection domain's total exclusive usage (shown in vProtection) can be larger than the sum of its snapshots.
-* To read PD data, HCITools uses Prism Central's proxy, or connects to each cluster's virtual IP with the same user/password. Use `-NoPE` to skip this, or `-PEProxyOnly` to never connect to clusters directly. With API-key login only the proxy can be used. How each cluster was reached is shown in vSource.
+* To read PD data, HCITools asks Prism Central to proxy the request to each cluster, so it only ever talks to the server you named. If your Prism Central doesn't proxy, you can allow direct connections to each cluster's IP with the same user/password (`-PEDirect`, or the GUI checkbox; off by default). Use `-NoPE` to skip PD data entirely. How each cluster was reached is shown in vSource.
 
 ## Feedback and bug reports
 
