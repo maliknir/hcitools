@@ -23,7 +23,7 @@ MIB = 1024 * 1024
 # Order matters: it is the tab order in the GUI and in the workbook.
 TAB_ORDER = [
     "vInfo", "vCPU", "vMemory", "vDisk", "vPartition", "vNetwork", "vCD", "vGPU", "vSnapshot",
-    "vNGT", "vCategory", "vCluster", "vHost", "vNIC", "vSwitch", "vSubnet", "vContainer",
+    "vNGT", "vCategory", "vCluster", "vHost", "vCVM", "vNIC", "vSwitch", "vSubnet", "vContainer",
     "vVolumeGroup", "vImage", "vProtection", "vHealth", "vSource",
 ]
 
@@ -41,6 +41,7 @@ TAB_DESCRIPTIONS = {
     "vCategory": "Category (tag) assignments per VM",
     "vCluster": "Cluster capacity, allocation ratios, versions (RVTools vCluster)",
     "vHost": "AHV hosts: hardware, versions, load, VM density (RVTools vHost)",
+    "vCVM": "Controller VMs: size, live consumption and share of each host (only with -CVM or 'Include CVM consumption')",
     "vNIC": "Physical host NICs (RVTools vNIC)",
     "vSwitch": "AHV virtual switches / bonds (RVTools vSwitch / dvSwitch)",
     "vSubnet": "Subnets: basic vs. advanced (Flow Virtual Networking), VLAN/VNI, IPAM (RVTools vPort / dvPort)",
@@ -437,6 +438,22 @@ def build_tabs(inv: dict, health_rows: list[dict] | None = None, exclude_annotat
         ("Cluster UUID", lambda c: c["uuid"]),
         ("VI SDK Server", lambda c: server),
     ], cl_list)
+    if "cvms" in inv:  # -CVM: what the controller VMs take out of each cluster
+        cl_cvms = defaultdict(list)
+        for x in inv["cvms"]:
+            cl_cvms[x["cluster_uuid"]].append(x)
+        extra = [
+            ("CVM vCPUs", lambda c: sum(x["vcpus"] or 0 for x in cl_cvms.get(c["uuid"], [])) or None),
+            ("CVM memory GiB", lambda c: gib(sum(x["memory_bytes"] or 0 for x in cl_cvms.get(c["uuid"], []))) or None),
+            ("Memory for VMs GiB", lambda c: gib(c["_m"]["mem"] - sum(x["memory_bytes"] or 0
+                                                                       for x in cl_cvms.get(c["uuid"], [])))
+                if cl_cvms.get(c["uuid"]) and c["_m"]["mem"] else None),
+        ]
+        at = tabs["vCluster"].columns.index("CPU usage %")
+        add = _build("vCluster", extra, cl_list)
+        tabs["vCluster"].columns[at:at] = add.columns
+        for row, new in zip(tabs["vCluster"].rows, add.rows):
+            row[at:at] = new
 
     # ----------------------------------------------------------------- vHost
     h_vms = defaultdict(list)
@@ -488,6 +505,38 @@ def build_tabs(inv: dict, health_rows: list[dict] | None = None, exclude_annotat
         ("UUID", lambda h: h["uuid"]),
         ("VI SDK Server", lambda h: server),
     ], hosts)
+
+    # ------------------------------------------------------------------ vCVM
+    if "cvms" in inv:
+        def host_of(c):
+            return hosts_by_uuid.get(c["host_uuid"]) or {}
+
+        def pct(a, b):
+            return round(100.0 * a / b, 1) if a is not None and b else None
+
+        tabs["vCVM"] = _build("vCVM", [
+            ("CVM", lambda c: c["name"]),
+            ("Powerstate", lambda c: "poweredOn" if c["power_state"] == "ON" else
+                ("poweredOff" if c["power_state"] == "OFF" else c["power_state"].lower())),
+            ("Datacenter", lambda c: dc),
+            ("Cluster", lambda c: c["cluster_name"]),
+            ("Host", lambda c: c["host_name"]),
+            ("CVM IP", lambda c: c["ip"]),
+            ("vCPUs", lambda c: c["vcpus"]),
+            ("Memory MiB", lambda c: mib(c["memory_bytes"])),
+            ("CPU usage %", lambda c: c["cpu_pct"]),
+            ("Memory usage %", lambda c: c["mem_pct"]),
+            ("Memory consumed MiB", lambda c: int(mib(c["memory_bytes"]) * c["mem_pct"] / 100.0)
+                if c["memory_bytes"] and c["mem_pct"] is not None else None),
+            ("Host # Threads", lambda c: host_of(c).get("threads")),
+            ("vCPUs % of host threads", lambda c: pct(c["vcpus"], host_of(c).get("threads"))),
+            ("Host # Memory", lambda c: mib(host_of(c).get("memory_bytes"))),
+            ("Memory % of host", lambda c: pct(c["memory_bytes"], host_of(c).get("memory_bytes"))),
+            ("Host memory left for VMs MiB", lambda c: mib(host_of(c)["memory_bytes"] - c["memory_bytes"])
+                if host_of(c).get("memory_bytes") and c["memory_bytes"] else None),
+            ("VM UUID", lambda c: c["uuid"]),
+            ("VI SDK Server", lambda c: server),
+        ], inv["cvms"])
 
     # ------------------------------------------------------------------ vNIC
     tabs["vNIC"] = _build("vNIC", [

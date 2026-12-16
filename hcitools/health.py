@@ -156,6 +156,23 @@ def run_checks(inv: dict, prefs: dict) -> list[dict]:
             add(h["name"], f"Host memory usage {h['mem_usage_pct']}% > {prefs['host_mem_usage_pct']}%",
                 "Host memory high", "Warning", "Host", h["cluster_name"])
 
+    # --------------------------------------------------- controller VMs (-CVM)
+    sizes = defaultdict(set)
+    for c in inv.get("cvms") or []:
+        where = c["host_name"] or c["cluster_name"]
+        if c["power_state"] and c["power_state"] != "ON":
+            add(c["name"], f"Controller VM is {c['power_state'].lower()} on {where} - the node serves no storage I/O",
+                "CVM not running", "Critical", "CVM", c["cluster_name"])
+        if c.get("cpu_pct") is not None and c["cpu_pct"] > prefs["cvm_cpu_usage_pct"]:
+            add(c["name"], f"CVM CPU usage {c['cpu_pct']}% > {prefs['cvm_cpu_usage_pct']}% on {where}",
+                "CVM CPU high", "Warning", "CVM", c["cluster_name"])
+        if c.get("vcpus") and c.get("memory_bytes"):
+            sizes[c["cluster_name"]].add((c["vcpus"], c["memory_bytes"]))
+    for cl, sz in sizes.items():
+        if len(sz) > 1:
+            desc = ", ".join(f"{v} vCPU / {m / 2**30:.0f} GiB" for v, m in sorted(sz))
+            add(cl, f"CVMs in this cluster have different sizes ({desc})", "CVM size mismatch", "Info", "Cluster", cl)
+
     # ------------------------------------------------------------- clusters
     cl_hosts = defaultdict(list)
     for h in inv["hosts"]:

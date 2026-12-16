@@ -35,7 +35,7 @@ EXIT_OK, EXIT_ERROR, EXIT_USAGE = 0, 1, 2
 
 # canonical spelling for case-insensitive single-dash switches (RVTools is case-insensitive)
 SWITCHES = ["-s", "-u", "-p", "-c", "-d", "-f", "-passthroughAuth", "-apikey", "-ExcludeCustomAnnotations",
-            "-ExcludeTags", "-DBColumnNames", "-GetFileInfo", "-api", "-NoStats", "-NoPE", "-PEProxyOnly", "-PEDirect", "-PinCert", "-Anonymize", "-AnonymizeMap", "-fingerprint", "-list", "-remove", "-Proxy", "-Yes", "-SMTPssl", "-SMTPNoTLS", "-SMTPinsecure", "-Diagnostics", "-VerifySSL", "-NoVerifySSL", "-CACert",
+            "-ExcludeTags", "-DBColumnNames", "-GetFileInfo", "-api", "-NoStats", "-CVM", "-NoPE", "-PEProxyOnly", "-PEDirect", "-PinCert", "-Anonymize", "-AnonymizeMap", "-fingerprint", "-list", "-remove", "-Proxy", "-Yes", "-SMTPssl", "-SMTPNoTLS", "-SMTPinsecure", "-Diagnostics", "-VerifySSL", "-NoVerifySSL", "-CACert",
             "-prefs", "-timeout", "-quiet", "-debug", "-dc", "-input", "-output", "-NoSourceColumn",
             "-SMTPserver", "-SMTPport", "-SMTPuser", "-SMTPpassword", "-SMTPtls", "-Mailto", "-Mailfrom",
             "-Mailsubject", "-Attachment", "-port", "-vms", "-clusters", "-noBrowser", "-host", "-stdin",
@@ -109,6 +109,9 @@ environment: HCITOOLS_USER, HCITOOLS_PASSWORD, HCITOOLS_API_KEY, HCITOOLS_HOME""
     ap.add_argument("-api", dest="api", default="auto", choices=["auto", "v4", "v3", "v2"],
                     help="API to use (default auto: v4, then v3, then Prism Element v2)")
     ap.add_argument("-NoStats", dest="nostats", action="store_true", help="skip live usage stats (faster)")
+    ap.add_argument("-CVM", dest="cvm", action="store_true",
+                    help="also collect the Controller VMs: size and live CPU/memory consumption per CVM "
+                         "(vCVM tab, CVM totals in vCluster, CVM checks in vHealth)")
     ap.add_argument("-NoPE", dest="nope", action="store_true",
                     help="do not contact the clusters (Prism Element) for protection domains, PD snapshots and "
                          "reclaimable space")
@@ -245,7 +248,7 @@ def run_export(args) -> int:
                          proxy=args.proxy, pin=pin)
     try:
         inv = collect(client, api=args.api, with_stats=not args.nostats, pe_data=not args.nope,
-                      pe_direct=args.pedirect)
+                      pe_direct=args.pedirect, with_cvms=args.cvm)
     except ApiError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_ERROR

@@ -40,7 +40,7 @@ def home(tmp_path, monkeypatch):
 def _sensitive(server):
     """Every identifier the real export would contain, gathered from the raw inventory."""
     raw_dir = __import__("tempfile").mkdtemp()
-    assert main(["-s", server, "-u", "admin", "-p", "nutanix/4u", "-NoVerifySSL", "-c", "ExportAll2json",
+    assert main(["-s", server, "-u", "admin", "-p", "nutanix/4u", "-NoVerifySSL", "-c", "ExportAll2json", "-CVM",
                  "-d", raw_dir, "-f", "raw.json", "-quiet"]) == 0
     blob = open(f"{raw_dir}/raw.json", encoding="utf-8").read()
     data = json.loads(blob)
@@ -89,7 +89,7 @@ def test_no_original_identifier_survives(pc, tmp_path, fmt):
     assert len(secrets) > 100  # sanity: the mock really has names, IPs, MACs and UUIDs
     out = tmp_path / "anon"
     assert main(["-s", pc, "-u", "admin", "-p", "nutanix/4u", "-NoVerifySSL", "-c", f"ExportAll2{fmt}",
-                 "-d", str(out), "-Anonymize", "-quiet"]) == 0
+                 "-d", str(out), "-Anonymize", "-CVM", "-quiet"]) == 0
     files = list(out.iterdir())
     assert files
     for f in files:

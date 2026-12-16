@@ -210,7 +210,30 @@ def build_world(num_vms: int = 240, num_clusters: int = 3, seed: int = 42) -> di
             pds.append(pd)
     w.update(clusters=clusters, hosts=hosts, ctrs=ctrs, subnets=subnets, vswitches=vswitches, hnics=hnics,
              cats=cats, images=images, policies=policies, vms=vms, vgs=vgs, rps=rps, pds=pds, pd_snaps=pd_snaps)
+    w["cvms"] = _cvms(w)
     return w
+
+
+def _cvms(w: dict) -> list[dict]:
+    """One controller VM per host; deterministic (no draws from the world's RNG, so other data is unchanged).
+    Cluster 1 has one CVM sized differently, cluster 0's second CVM is busy, and the CVM of the host
+    in maintenance is powered off - so every CVM health check has something to find."""
+    out = []
+    for ci, c in enumerate(w["clusters"]):
+        hs = [h for h in w["hosts"] if h["cluster"] == c["uuid"]]
+        for hi, h in enumerate(hs):
+            vcpus, mem = (16, 48 * GiB) if ci != 2 else (12, 32 * GiB)
+            if ci == 1 and hi == 0:
+                vcpus, mem = 12, 40 * GiB
+            seed = int(h["uuid"].replace("-", "")[:8], 16)
+            out.append({"uuid": "%08x-cafe-4c0d-8000-%012x" % (seed, seed * 7919 % 2**48),
+                        "name": f"NTNX-{h['block_serial']}-{'ABCD'[hi % 4]}-CVM", "host": h["uuid"],
+                        "host_name": h["name"], "cluster": c["uuid"], "cluster_name": c["name"],
+                        "ip": h["cvm_ip"], "vcpus": vcpus, "mem": mem,
+                        "power": "OFF" if h["maint"] != "NORMAL" else "ON",
+                        "cpu_ppm": 930000 if (ci == 0 and hi == 1) else 180000 + seed % 420000,
+                        "mem_ppm": 600000 + seed % 300000})
+    return out
 
 
 # ============================================================ v4 renderers
@@ -448,7 +471,13 @@ def groups_response(body: dict, w) -> dict:
     et = body.get("entity_type")
     attrs = [a["attribute"] for a in body.get("group_member_attributes") or []]
     rows: list[tuple[str, dict]] = []
-    if et == "mh_vm":
+    if et == "mh_vm" and "is_cvm==1" in str(body.get("filter_criteria") or ""):
+        rows = [(x["uuid"], {"vm_name": x["name"], "num_vcpus": x["vcpus"], "memory_size_bytes": x["mem"],
+                             "power_state": x["power"].lower(), "hypervisor_cpu_usage_ppm": x["cpu_ppm"],
+                             "memory_usage_ppm": x["mem_ppm"], "node_uuid": x["host"], "host_name": x["host_name"],
+                             "cluster": x["cluster"], "cluster_name": x["cluster_name"], "ip_addresses": x["ip"]})
+                for x in w["cvms"]]
+    elif et == "mh_vm":
         for v in w["vms"]:
             rows.append((v["uuid"], {"vm_name": v["name"], "hypervisor_cpu_usage_ppm": v["cpu_ppm"],
                                      "memory_usage_ppm": v["mem_ppm"], "controller_user_bytes": v["used"],
@@ -547,7 +576,12 @@ def v2_routes(w, ci: int = 0) -> dict:
                                                 "controller_user_bytes": str(v["used"]), "controller_num_iops": str(v["iops"])},
                    "nutanixGuestTools": ({"enabled": True, "installedVersion": v["ngt"]["version"], "availableVersion": "4.2",
                                           "communicationLinkActive": v["ngt"]["reachable"], "guestOsVersion": v["os"]}
-                                         if v["ngt"]["installed"] else {}), "guestOperatingSystem": v["os"]} for v in vms],
+                                         if v["ngt"]["installed"] else {}), "guestOperatingSystem": v["os"]} for v in vms] + [
+            {"uuid": x["uuid"], "vmName": x["name"], "controllerVm": True, "powerState": x["power"].lower(),
+             "numVCpus": x["vcpus"], "memoryCapacityInBytes": x["mem"], "hostUuid": x["host"],
+             "hostName": x["host_name"], "ipAddresses": [x["ip"]],
+             "stats": {"hypervisor_cpu_usage_ppm": str(x["cpu_ppm"]), "memory_usage_ppm": str(x["mem_ppm"])}}
+            for x in w["cvms"] if x["cluster"] == c["uuid"]],
     }
     for h in hosts:
         r[f"hostnics/{h['uuid']}"] = [{"name": n["name"], "mac_address": n["mac"], "link_speed_in_kbps": n["speed"],

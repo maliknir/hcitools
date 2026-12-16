@@ -188,6 +188,7 @@ body.static .live-only{display:none} body.static .static-only{display:initial}
     <div class="opts">
       <label class="chk" title="Untick only for lab systems with self-signed certificates: without verification, credentials can be intercepted."><input type="checkbox" id="cVerify" checked> Verify TLS certificate</label>
       <label class="chk"><input type="checkbox" id="cNoStats"> Skip live usage stats</label>
+      <label class="chk" title="Adds a vCVM tab (CVM vCPUs, memory, live CPU/memory usage and share of each host), CVM totals in vCluster and CVM checks in vHealth"><input type="checkbox" id="cCVM"> Include CVM consumption</label>
       <label class="chk"><input type="checkbox" id="cExAnnot"> Exclude annotations</label>
       <label class="chk"><input type="checkbox" id="cExTags"> Exclude categories</label>
       <label class="chk" title="Protection domains, PD snapshots with reclaimable space, and vDisk placement come from each cluster (via Prism Central, or the cluster VIP with the same user/password)"><input type="checkbox" id="cPE" checked> Collect PD snapshots from clusters</label>
@@ -414,7 +415,7 @@ $("#btnHelp").onclick = () => openM("#mHelp");
 // --------------------------------------------------------------- connect
 const saved = (()=>{ try{ return JSON.parse(localStorage.getItem("hcitools.conn")||"{}"); }catch(e){ return {}; } })();
 for(const [k,id] of [["server","#cServer"],["user","#cUser"],["api","#cApi"],["timeout","#cTimeout"]]) if(saved[k]) $(id).value=saved[k];
-for(const [k,id] of [["nostats","#cNoStats"],["exclude_annotations","#cExAnnot"],["exclude_tags","#cExTags"]]) $(id).checked=!!saved[k];
+for(const [k,id] of [["nostats","#cNoStats"],["cvm","#cCVM"],["exclude_annotations","#cExAnnot"],["exclude_tags","#cExTags"]]) $(id).checked=!!saved[k];
 $("#cVerify").checked = saved.verify !== false;  // secure by default
 $("#cVerify").onchange = e => { if(!e.target.checked) toast("Certificate checks off: use only on trusted lab networks"); };
 let CREDS = {available:false, items:[]};
@@ -438,7 +439,7 @@ let lastParams=null;
 $("#cGo").onclick = () => {
   const p = {server:$("#cServer").value.trim(), user:$("#cUser").value.trim(), password:$("#cPass").value, apikey:$("#cKey").value.trim(),
              api:$("#cApi").value, timeout:+$("#cTimeout").value||60, verify:$("#cVerify").checked, nostats:$("#cNoStats").checked,
-             exclude_annotations:$("#cExAnnot").checked, exclude_tags:$("#cExTags").checked, remember:$("#cRemember").checked, nope:!$("#cPE").checked, pedirect:$("#cPEDirect").checked};
+             exclude_annotations:$("#cExAnnot").checked, exclude_tags:$("#cExTags").checked, remember:$("#cRemember").checked, nope:!$("#cPE").checked, pedirect:$("#cPEDirect").checked, cvm:$("#cCVM").checked};
   if(!p.server){ $("#cErr").textContent="Enter the Prism Central address."; $("#cErr").style.display="block"; return; }
   if(!p.apikey && !p.user && !storedFor(p.server).some(e=>e.kind==="apikey")){ $("#cErr").textContent="Enter a user name and password, or an API key."; $("#cErr").style.display="block"; return; }
   try{ const {password, apikey, ...keep} = p; localStorage.setItem("hcitools.conn", JSON.stringify(keep)); }catch(e){}
@@ -476,7 +477,7 @@ function fail(msg){ S.connecting=false; $("#cGo").disabled=false; const e=$("#cE
 // ----------------------------------------------------------- preferences
 const PREF_LABELS = {snapshot_age_days:"Snapshot / recovery point older than (days)", container_free_pct:"Container free space below (%)",
   vcpu_per_core_max:"vCPU : pCore ratio above", host_cpu_usage_pct:"Host CPU usage above (%)", host_mem_usage_pct:"Host memory usage above (%)",
-  vm_cpu_usage_pct:"VM CPU usage above (%)", check_ngt:"Check NGT installed / current / reachable", check_cdrom:"Flag mounted ISOs",
+  vm_cpu_usage_pct:"VM CPU usage above (%)", cvm_cpu_usage_pct:"CVM CPU usage above (%) (with CVM consumption)", check_ngt:"Check NGT installed / current / reachable", check_cdrom:"Flag mounted ISOs",
   check_disconnected_nic:"Flag disconnected / missing NICs", check_unprotected:"Flag unprotected powered-on VMs", check_n_plus_one:"Check N+1 memory capacity",
   check_legacy_bios:"Flag legacy BIOS VMs", check_ntp_dns:"Check NTP / DNS configuration", check_versions:"Check mixed AOS / AHV versions",
   check_duplicate_names:"Flag duplicate VM names", check_affinity:"Flag non-migratable VMs (pinning, passthrough)", include_powered_off_in_ratios:"Count powered-off VMs in vCPU ratios"};

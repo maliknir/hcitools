@@ -230,7 +230,8 @@ class PrismClient:
             page += 1
         return out
 
-    def groups(self, entity_type: str, attributes: list[str], page: int = 500) -> dict[str, dict[str, Any]]:
+    def groups(self, entity_type: str, attributes: list[str], page: int = 500,
+               filter_criteria: str | None = None) -> dict[str, dict[str, Any]]:
         """Return {entity_id: {attribute: latest value}} from the v3 groups API."""
         result: dict[str, dict[str, Any]] = {}
         offset = 0
@@ -241,6 +242,8 @@ class PrismClient:
                 "group_member_count": page,
                 "group_member_offset": offset,
             }
+            if filter_criteria:
+                body["filter_criteria"] = filter_criteria
             data = self.post("/api/nutanix/v3/groups", body)
             got = 0
             for grp in data.get("group_results") or []:

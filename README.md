@@ -63,6 +63,7 @@ Dependencies: `requests`, `openpyxl`, `cryptography`.
 | **vCategory** | (tags) | Category key:value per VM |
 | **vCluster** | vCluster | Hosts, cores, memory, vCPU:core, N+1 memory headroom, storage, RF/FT, AOS/AHV versions, NTP/DNS |
 | **vHost** | vHost | Hardware, CPU/memory, live usage, VM density, vCPUs per core, AHV version, CVM/IPMI IPs, serials |
+| **vCVM** | – | *Optional (`-CVM` / GUI "Include CVM consumption")*: one row per Controller VM: vCPUs, memory, live CPU/memory usage, share of the host's threads and memory, host memory left for VMs. Also adds CVM vCPU/memory totals and "Memory for VMs" to vCluster |
 | **vNIC** | vNIC | Physical host NICs: speed, link, driver/firmware, upstream switch/port |
 | **vSwitch** | vSwitch / dvSwitch | AHV virtual switches: bond mode, MTU, uplinks |
 | **vSubnet** | vPort / dvPort | Subnets: **basic vs. advanced** (Flow Virtual Networking), VLAN/VNI, CIDR, IPAM pools, VPC, number of VM NICs |
@@ -87,6 +88,7 @@ Dependencies: `requests`, `openpyxl`, `cryptography`.
 | vCPU : physical core ratio per host above X | 4.0 |
 | Host CPU / memory usage above X % | 85 % / 90 % |
 | VM CPU usage above X % | 90 % |
+| With `-CVM`: CVM not running, CVM CPU usage above X %, different CVM sizes in one cluster | 85 % |
 | **N+1 memory**: powered-on VM memory larger than cluster memory minus the biggest host | on |
 | Fault tolerance current < desired | on |
 | NGT not installed / outdated / comms link down (powered-on VMs) | on |
@@ -147,6 +149,7 @@ hcitools -s <server[:port]> [-u <user>] [-p <token>] [-passthroughAuth]
 | `-GetFileInfo` | accepted for compatibility (vImage is always filled) | same |
 | `-api auto\|v4\|v3\|v2` | force an API generation | – |
 | `-NoStats` | skip live usage stats (faster on very large estates) | – |
+| `-CVM` | also collect the Controller VMs: size and live CPU/memory usage (vCVM tab, CVM totals in vCluster, CVM checks in vHealth) | – |
 | `-CACert <pem>` | CA that signed the Prism certificate (certificates are **verified by default**) | – |
 | `-PinCert <sha256>` | accept exactly this certificate (SHA-256 fingerprint). For self-signed Prism certificates; safer than `-NoVerifySSL`. Pins stored with `hcitools trust` are used automatically | – |
 | `-NoVerifySSL` | skip certificate verification. For lab PCs only, because credentials could then be intercepted; prints a warning. Prefer `hcitools trust` | – |

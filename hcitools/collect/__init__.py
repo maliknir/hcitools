@@ -10,7 +10,7 @@ import time
 
 from .. import TOOL_NAME, __version__
 from ..client import ApiError, PrismClient
-from . import pe, stats, v2, v3, v4
+from . import cvm, pe, stats, v2, v3, v4
 from .linking import derive_policy_membership, link_disks_to_containers
 
 
@@ -28,7 +28,7 @@ def detect_api(client: PrismClient) -> str:
 
 
 def collect(client: PrismClient, api: str = "auto", with_stats: bool = True, pe_data: bool = True,
-            pe_direct: bool = False) -> dict:
+            pe_direct: bool = False, with_cvms: bool = False) -> dict:
     t0 = time.time()
     client.progress(f"Connecting to {client.base}")
     if api == "auto":
@@ -50,6 +50,9 @@ def collect(client: PrismClient, api: str = "auto", with_stats: bool = True, pe_
     if api in ("v4", "v3") and pe_data:
         # protection domains, PD snapshots (reclaimable space) and vDisk->container map live on each cluster
         pe.collect_from_pc(client, inv, allow_direct=pe_direct)
+
+    if with_cvms:
+        cvm.collect_cvms(client, inv, api, with_stats)
 
     link_disks_to_containers(inv)
     derive_policy_membership(inv)

@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-16
+
+### Added
+- **CVM consumption, as an option** (`-CVM`; GUI: *Include CVM consumption*, remembered between sessions). Off by default.
+  - New **vCVM** tab, one row per Controller VM: vCPUs, memory, live CPU and memory usage, memory consumed, the CVM's share of its host's threads and memory, and the host memory left for VMs.
+  - **vCluster** gains *CVM vCPUs*, *CVM memory GiB* and *Memory for VMs GiB* (cluster memory minus CVM memory).
+  - **vHealth** gains three checks: CVM not running (Critical), CVM CPU usage above a threshold (new preference `cvm_cpu_usage_pct`, default 85%), and CVMs of different sizes in one cluster (Info).
+  - Data comes from the Prism Central groups API (`mh_vm`, `is_cvm==1`) or, on Prism Element, the v1 VM list. No new connections. `-NoStats` keeps the sizes and skips the usage figures.
+  - `-Anonymize` replaces CVM names (`cvm-001`), since they contain block serial numbers.
+
 ## [2.2.0] - 2026-12-10
 
 ### Added
@@ -103,7 +113,8 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 - First release: RVTools-style tabs for Nutanix AHV via Prism Central v4 (v3 fallback) or Prism Element v2. Includes a GUI, an RVTools-compatible CLI, xlsx/csv/html/json exports, vHealth, merge, encrypt, sendmail, and a mock Prism Central.
 
-[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/maliknir/hcitools/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/maliknir/hcitools/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/maliknir/hcitools/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/maliknir/hcitools/compare/v2.0.0...v2.1.0

@@ -17,6 +17,7 @@ DEFAULTS: dict = {
     "host_cpu_usage_pct": 85,         # live CPU usage above this %
     "host_mem_usage_pct": 90,         # live memory usage above this %
     "vm_cpu_usage_pct": 90,           # VM live CPU usage above this %
+    "cvm_cpu_usage_pct": 85,          # controller VM live CPU usage above this % (only with -CVM)
     # vHealth switches
     "check_ngt": True,                # NGT missing / outdated / unreachable on powered-on VMs
     "check_cdrom": True,              # ISO left mounted

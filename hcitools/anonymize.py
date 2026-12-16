@@ -47,6 +47,7 @@ def _cols(kind: str, *pairs: str) -> None:
 
 _cols("vm", "VM", "vVolumeGroup|Attached to")
 _cols("host", "Host")
+_cols("cvm", "CVM")
 _cols("cluster", "Cluster", "vCluster|Name")
 _cols("list:cluster", "Cluster(s)", "Clusters")
 _cols("pc", "Datacenter", "Prism name")
@@ -74,7 +75,7 @@ _cols("list:dns", "DNS Servers", "NTP Server(s)", "DHCP server")
 # kinds whose values are left alone when they are well-known, non-identifying defaults
 _KEEP = {"project": {"default", "_internal"}, "switch": {"vs0"}, "user": set()}
 
-_PREFIX = {"vm": ("vm", 4), "host": ("host", 3), "cluster": ("cluster", 2), "pc": ("prism", 2),
+_PREFIX = {"vm": ("vm", 4), "host": ("host", 3), "cvm": ("cvm", 3), "cluster": ("cluster", 2), "pc": ("prism", 2),
            "container": ("container", 2), "subnet": ("subnet", 3), "vpc": ("vpc", 2), "switch": ("vs", 2),
            "tor": ("tor", 2), "image": ("image", 3), "vg": ("vg", 3), "snapshot": ("snapshot", 4),
            "policy": ("policy", 2), "project": ("project", 2), "user": ("user", 2), "serial": ("serial", 3),
@@ -220,6 +221,8 @@ class Anonymizer:
             self.name("host", h.get("name"))
         for v in inv.get("vms", []):
             self.name("vm", v.get("name"))
+        for c in inv.get("cvms") or []:
+            self.name("cvm", c.get("name"))
 
     def tabs(self, tabs: dict[str, Tab]) -> dict[str, Tab]:
         out: dict[str, Tab] = {}

@@ -82,7 +82,8 @@ def _collect_job(state: State, params: dict) -> None:
                              timeout=int(params.get("timeout") or 60),
                              progress=progress)
         inv = collect(client, api=params.get("api") or "auto", with_stats=not params.get("nostats"),
-                      pe_data=not params.get("nope"), pe_direct=bool(params.get("pedirect")))
+                      pe_data=not params.get("nope"), pe_direct=bool(params.get("pedirect")),
+                      with_cvms=bool(params.get("cvm")))
         if params.get("remember"):
             # only after a successful login, so a mistyped password is never stored
             try:
