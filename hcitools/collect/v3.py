@@ -86,7 +86,9 @@ def collect(client: PrismClient) -> dict:
                 "cpu_model": res.get("cpu_model", ""),
                 "sockets": to_int(res.get("num_cpu_sockets"), 0),
                 "cores": to_int(res.get("num_cpu_cores"), 0),
-                "threads": to_int(res.get("num_cpu_threads") or res.get("num_cpu_cores"), 0),
+                # v3 normally has no thread count; leave it unknown (filled from Prism Element later)
+                # rather than guess, since a wrong count skews HT and every per-thread ratio
+                "threads": to_int(res.get("num_cpu_threads")),
                 "cpu_hz": to_int(res.get("cpu_frequency_hz"), 0)
                           or (to_int(res.get("cpu_capacity_hz"), 0) // max(to_int(res.get("num_cpu_cores"), 1), 1)),
                 "cpu_capacity_hz": to_int(res.get("cpu_capacity_hz"), 0),

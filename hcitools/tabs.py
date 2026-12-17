@@ -389,7 +389,8 @@ def build_tabs(inv: dict, health_rows: list[dict] | None = None, exclude_annotat
         vcpu = sum(v["vcpus"] for v in on)
         vmem = sum(v["memory_bytes"] for v in on)
         biggest = max((h["memory_bytes"] or 0 for h in hs), default=0)
-        return {"hosts": hs, "on": on, "cores": cores, "threads": sum(h["threads"] or 0 for h in hs),
+        return {"hosts": hs, "on": on, "cores": cores,
+                "threads": sum(h["threads"] for h in hs) if hs and all(h["threads"] for h in hs) else None,
                 "ghz": round(sum((h["cpu_hz"] or 0) * (h["cores"] or 0) for h in hs) / 1e9, 1),
                 "mem": mem, "vcpu": vcpu, "vmem": vmem, "n1_mem": mem - biggest,
                 "cap": c.get("storage_capacity_bytes") or sum(x.get("capacity_bytes") or 0 for x in cl_ctr.get(c["uuid"], [])) or None,
@@ -475,7 +476,7 @@ def build_tabs(inv: dict, health_rows: list[dict] | None = None, exclude_annotat
         ("Host type", lambda h: h["host_type"]),
         ("CPU Model", lambda h: h["cpu_model"]),
         ("Speed", lambda h: int(h["cpu_hz"] / 1e6) if h["cpu_hz"] else None),
-        ("HT Active", lambda h: (h["threads"] or 0) > (h["cores"] or 0)),
+        ("HT Active", lambda h: h["threads"] > (h["cores"] or 0) if h["threads"] else None),
         ("# CPU", lambda h: h["sockets"]),
         ("Cores per CPU", lambda h: int(h["cores"] / h["sockets"]) if h["sockets"] else None),
         ("# Cores", lambda h: h["cores"]),
@@ -684,6 +685,7 @@ def build_tabs(inv: dict, health_rows: list[dict] | None = None, exclude_annotat
         ("Warnings", lambda s: len(inv["errors"])),
         ("TLS", lambda s: s.get("tls")),
         ("Prism Element access", lambda s: s.get("pe_access")),
+        ("Notes", lambda s: s.get("threads_note") or ""),
         ("vDisk to container links", lambda s: s.get("disk_container_links")),
         ("Collected by", lambda s: s.get("tool")),
     ], [src])

@@ -73,6 +73,18 @@ def collect_cluster(get: Getter, cluster: dict, inv: dict, vm_by_uuid: dict, vm_
     def find_vm(vm_id, vm_name):
         return vm_by_uuid.get(_norm(vm_id)) or vm_by_name.get((cname, vm_name or ""))
 
+    # ------------------------------- host CPU threads (the v3 API doesn't report them)
+    missing = [h for h in inv["hosts"] if h.get("cluster_uuid") == cluster.get("uuid") and not h.get("threads")]
+    if missing:
+        try:
+            pe_hosts = {_norm(h.get("uuid")): h for h in get("/hosts/").get("entities") or []}
+            for h in missing:
+                t = to_int((pe_hosts.get(_norm(h["uuid"])) or {}).get("num_cpu_threads"))
+                if t:
+                    h["threads"] = t
+        except ApiError as exc:
+            record_error(inv, f"host CPU threads ({cname})", exc)
+
     # ---------------------------------------------------- protection domains
     try:
         pds = get("/protection_domains/").get("entities") or []

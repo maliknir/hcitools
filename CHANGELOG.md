@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-17
+
+### Fixed
+- **Host CPU thread counts with the v3 API.** The v3 hosts API doesn't report threads, and HCITools used the core count instead. That halved *# Threads* in vHost and *NumCpuThreads* in vCluster, showed *HT Active* as False, and doubled *vCPUs % of host threads* in vCVM.
+  - The real count is now read from Prism Element (one `/hosts` call per cluster through Prism Central, made only when the count is missing).
+  - If Prism Element isn't available (`-NoPE`, or the cluster can't be reached), these values are left empty rather than guessed. vSource *Notes* and a vHealth Info entry explain why.
+
 ## [2.3.0] - 2026-12-16
 
 ### Added
@@ -113,7 +120,8 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 - First release: RVTools-style tabs for Nutanix AHV via Prism Central v4 (v3 fallback) or Prism Element v2. Includes a GUI, an RVTools-compatible CLI, xlsx/csv/html/json exports, vHealth, merge, encrypt, sendmail, and a mock Prism Central.
 
-[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/maliknir/hcitools/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/maliknir/hcitools/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/maliknir/hcitools/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/maliknir/hcitools/compare/v2.1.0...v2.1.1

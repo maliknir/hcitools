@@ -156,6 +156,10 @@ def run_checks(inv: dict, prefs: dict) -> list[dict]:
             add(h["name"], f"Host memory usage {h['mem_usage_pct']}% > {prefs['host_mem_usage_pct']}%",
                 "Host memory high", "Warning", "Host", h["cluster_name"])
 
+    note = (inv.get("source") or {}).get("threads_note")
+    if note:
+        add("Hosts", note, "CPU threads unknown", "Info", "Host", "")
+
     # --------------------------------------------------- controller VMs (-CVM)
     sizes = defaultdict(set)
     for c in inv.get("cvms") or []:

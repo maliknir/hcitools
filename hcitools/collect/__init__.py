@@ -51,6 +51,11 @@ def collect(client: PrismClient, api: str = "auto", with_stats: bool = True, pe_
         # protection domains, PD snapshots (reclaimable space) and vDisk->container map live on each cluster
         pe.collect_from_pc(client, inv, allow_direct=pe_direct)
 
+    unknown = [h["name"] for h in inv["hosts"] if not h.get("threads")]
+    if unknown:
+        inv["source"]["threads_note"] = (
+            f"CPU thread count unknown for {len(unknown)} host(s): the v3 API doesn't report it and Prism Element "
+            "data wasn't collected (-NoPE) or reachable. '# Threads', 'HT Active' and per-thread ratios are left empty for them.")
     if with_cvms:
         cvm.collect_cvms(client, inv, api, with_stats)
 

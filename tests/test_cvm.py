@@ -101,3 +101,32 @@ def test_groups_request_filters_cvms(monkeypatch):
     c.progress = lambda *a, **k: None
     collect_cvms(c, inv, "v4")
     assert seen == [("mh_vm", "is_cvm==1")] and inv["cvms"] == [] and inv["errors"] == []
+
+
+def _hosts(path):
+    rows, _ = _tab(path, "vHost")
+    return {r["Host"]: r for r in rows}
+
+
+def test_v3_thread_counts_match_v4(tmp_path):
+    assert _run("v4", tmp_path / "a") == 0
+    assert _run("v3", tmp_path / "b") == 0
+    a, b = _hosts(tmp_path / "a" / "x.xlsx"), _hosts(tmp_path / "b" / "x.xlsx")
+    assert a.keys() == b.keys()
+    for name in a:
+        assert b[name]["# Threads"] == a[name]["# Threads"] > b[name]["# Cores"]
+        assert b[name]["HT Active"] is True
+
+
+def test_v3_without_pe_leaves_threads_empty_not_wrong(tmp_path):
+    assert _run("v3", tmp_path, "-NoPE", "-CVM") == 0
+    hosts = _hosts(tmp_path / "x.xlsx")
+    assert all(h["# Threads"] is None and h["HT Active"] is None for h in hosts.values())
+    cvms, _ = _tab(tmp_path / "x.xlsx", "vCVM")
+    assert all(c["vCPUs % of host threads"] is None for c in cvms)
+    clusters, _ = _tab(tmp_path / "x.xlsx", "vCluster")
+    assert all(c["NumCpuThreads"] is None for c in clusters)
+    health, _ = _tab(tmp_path / "x.xlsx", "vHealth")
+    assert [r for r in health if r["Message type"] == "CPU threads unknown"]
+    src, _ = _tab(tmp_path / "x.xlsx", "vSource")
+    assert "-NoPE" in src[0]["Notes"]
