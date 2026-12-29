@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # HCITools: security review and data-handling statement
 
-**Version reviewed:** 2.2.0 · **Date:** 2026-12-10 · **Audience:** security teams evaluating HCITools for sensitive environments
+**Version reviewed:** 2.3.2 · **Date:** 2026-12-10 · **Audience:** security teams evaluating HCITools for sensitive environments
 
 > HCITools is an unofficial community tool, provided "as is" without warranty (Apache License 2.0). This document describes how it is designed and tested. It is **not** an independent penetration test or a certification.
 
@@ -120,7 +120,7 @@ With this file in place, HCITools can only read from the Prism server the user n
 * **`-NoVerifySSL` exists** for lab systems. On production networks, forbid it with `allow_insecure_tls: false` and use `-CACert` or certificate pinning.
 * **Trust on first use.** `hcitools trust` pins whatever certificate the server presents at that moment. Compare the fingerprint with one obtained out of band (for example from the Prism UI on a trusted machine), or pass it with `-fingerprint` so that only that certificate is accepted.
 * **Anonymization is pattern-based.** Identifiers in known columns are always replaced, and free text is scanned for every replaced value and for IP/MAC/UUID/hostname patterns. Unusual free-text content (for example a person's name typed into a field HCITools doesn't treat as a name) could remain, so review an anonymized export before sharing it widely.
-* **Weak tokens on Linux/macOS.** `_HCIPWD1` tokens from `hcitools encrypt` only obfuscate the password: another user on the same machine can recover it. Use the OS credential store instead.
+* **Old `_HCIPWD1` strings.** Strings from older versions only obfuscate the password: another user on the same machine can recover it. They're still accepted, with a warning on every run. New ones aren't made: since 2.3.2 `hcitools encrypt` works on Windows only (DPAPI). Use the OS credential store instead.
 * **Windows file permissions** are inherited from the folder (see section 2).
 * **The built-in mock server** (`hcitools mock`) is a test tool. It binds to 127.0.0.1 only and contains no real data or credentials.
 * **Runtime privileges.** HCITools runs with the privileges of the user who starts it and needs no administrator rights.

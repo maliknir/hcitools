@@ -4,7 +4,7 @@
 """GUI backend: a small local web server driving viewer.html.
 
 Binds to 127.0.0.1 by default and protects every API call with a random
-session token (passed once in the URL), so other users/sites cannot drive it.
+session token (given once in the URL fragment, then sent only as a request header), so other users/sites cannot drive it.
 """
 
 from __future__ import annotations
@@ -121,7 +121,7 @@ SECURITY_HEADERS = {
                                "form-action 'none'",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",  # download URLs carry the session token
+    "Referrer-Policy": "no-referrer",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
 }
@@ -158,7 +158,8 @@ def make_handler(state: State, token: str, allowed_hosts: set[str] | None = None
             self.wfile.write(body)
 
         def _authed(self, q) -> bool:
-            return secrets.compare_digest(self.headers.get("X-Token", "") or q.get("t", ""), token)
+            # header only: a key in a link would end up in browser and download history
+            return secrets.compare_digest(self.headers.get("X-Token", ""), token)
 
         def do_GET(self):  # noqa: N802
             if not self._host_ok():

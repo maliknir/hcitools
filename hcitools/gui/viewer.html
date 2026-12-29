@@ -225,7 +225,7 @@ body.static .live-only{display:none} body.static .static-only{display:initial}
     <p><b>Tabs</b> mirror RVTools (vInfo, vCPU, vMemory, vDisk, vPartition, vNetwork, vHost, vCluster, vHealth…). Where a concept maps, columns keep RVTools' exact names, so tools that read RVTools workbooks can read these exports too.</p>
     <p><b>Filtering:</b> type in the filter box (every word must match somewhere in the row), or enable <i>Column filters</i> for per-column matching. Click a column header to sort, and click again to reverse.</p>
     <p><b>Command line</b> (for scheduled tasks):<br><code>hcitools -s pc.lab -u admin -p &lt;pwd|token&gt; -c ExportAll2xlsx -d /exports</code><br>
-    <code>hcitools encrypt</code> creates a machine-bound password token · <code>hcitools merge -input a.xlsx;b.xlsx -output all.xlsx</code></p>
+    <code>hcitools cred add</code> saves a password in this computer's password vault · <code>hcitools merge -input a.xlsx;b.xlsx -output all.xlsx</code></p>
     <p><b>vPartition</b> shows storage-layer consumption (bytes written by the VM), not in-guest file-system usage: AHV doesn't expose guest partitions through its APIs.</p>
   </div>
   <div class="foot"><button class="mbtn primary" data-close>Close</button></div>
@@ -245,6 +245,21 @@ function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show"
 function api(path, opts={}){
   opts.headers = Object.assign({"X-Token": S.token||"", "Content-Type":"application/json"}, opts.headers||{});
   return fetch(path, opts).then(async r => { const j = await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||("HTTP "+r.status)); return j; });
+}
+
+// The session key travels in a request header, never in a link, so it is not kept in the
+// browser's download history.
+async function download(path){
+  try{
+    const r = await fetch(path, {headers: {"X-Token": S.token||""}});
+    if(!r.ok){ const j = await r.json().catch(()=>({})); throw new Error(j.error||("HTTP "+r.status)); }
+    const cd = r.headers.get("Content-Disposition")||"";
+    const m = cd.match(/filename="?([^";]+)"?/);
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a"); a.href = url; a.download = m ? m[1] : "hcitools-export";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch(e){ toast("Download failed: " + e.message); }
 }
 
 // ------------------------------------------------------------------ data
@@ -396,8 +411,8 @@ menu.querySelectorAll("[data-exp]").forEach(b => b.onclick = () => {
     return exportView();
   }
   const tab = scope==="all" ? "all" : S.tab; const db = $("#dbcols").checked ? "1":"0";
-  const a=document.createElement("a"); a.href=`/api/export?fmt=${fmt}&tab=${encodeURIComponent(tab)}&db=${db}&anon=${anon}&t=${encodeURIComponent(S.token)}`; a.click();
   toast("Preparing download…");
+  download(`/api/export?fmt=${fmt}&tab=${encodeURIComponent(tab)}&db=${db}&anon=${anon}`);
 });
 function exportView(){
   const t=curTab(); const rows=filteredRows(t);
@@ -509,6 +524,7 @@ if(EMBED){
 } else if(location.protocol.startsWith("http")){
   const m = location.hash.match(/t=([^&]+)/); S.token = m ? decodeURIComponent(m[1]) : sessionStorage.getItem("hcitools.token");
   if(S.token) sessionStorage.setItem("hcitools.token", S.token);
+  if(m) history.replaceState(null, "", location.pathname);  // take the key out of the address bar / history entry
   api("/api/status").then(st => { $("#ver").textContent="v"+st.version; if(st.has_data) return api("/api/data").then(setData); $("#btnConnect").click(); })
     .catch(e => { $("#emptyMsg").textContent = e.message; });
 } else {

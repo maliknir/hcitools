@@ -96,20 +96,35 @@ def test_passthrough_without_any_key_is_a_usage_error(memkeyring, pc, tmp_path):
 def test_plain_password_warns_token_does_not(memkeyring, pc, tmp_path, capsys):
     main(["-s", pc, "-u", "admin", "-p", "nutanix/4u", "-NoVerifySSL", "-d", str(tmp_path), "-f", "p.xlsx"])
     assert "plain-text -p" in capsys.readouterr().err
-    tok = secret.encrypt("nutanix/4u")
+    tok = secret.encrypt("nutanix/4u") if os.name == "nt" else secret._encrypt_v1("nutanix/4u")
     main(["-s", pc, "-u", "admin", "-p", tok, "-NoVerifySSL", "-d", str(tmp_path), "-f", "t.xlsx"])
     assert "plain-text -p" not in capsys.readouterr().err
 
 
 def test_token_format_per_os():
-    tok = secret.encrypt("pa$$")
-    assert secret.decrypt(tok) == "pa$$"
     if os.name == "nt":
-        assert tok.startswith(secret.PREFIX_V2)  # DPAPI
+        tok = secret.encrypt("pa$$")
+        assert tok.startswith(secret.PREFIX_V2) and secret.decrypt(tok) == "pa$$"  # DPAPI
     else:
-        assert tok.startswith(secret.PREFIX_V1)
+        with pytest.raises(secret.SecretError, match="cred add"):  # no recoverable strings are made
+            secret.encrypt("pa$$")
         with pytest.raises(secret.SecretError):
             secret.decrypt(secret.PREFIX_V2 + "AAAA")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux/macOS behaviour")
+def test_encrypt_command_refuses_and_points_to_vault(capsys):
+    assert main(["encrypt", "whatever"]) == 2
+    err = capsys.readouterr()
+    assert "cred add" in err.err and "_HCIPWD" not in err.out + err.err
+
+
+def test_old_weak_string_still_works_but_warns(memkeyring, pc, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(secret, "_warned_v1", False)
+    tok = secret._encrypt_v1("nutanix/4u")
+    assert main(["-s", pc, "-u", "admin", "-p", tok, "-NoVerifySSL", "-d", str(tmp_path), "-f", "o.xlsx"]) == 0
+    err = capsys.readouterr().err
+    assert "other users of this computer" in err and "cred add" in err
 
 
 @pytest.mark.skipif(os.name != "nt", reason="DPAPI is Windows-only")

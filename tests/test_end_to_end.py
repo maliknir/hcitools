@@ -56,9 +56,12 @@ def test_bad_password(mock, tmp_path):
 
 
 def test_encrypted_password_roundtrip():
+    import os
+
     from hcitools.secret import _encrypt_v1, decrypt, encrypt
 
-    tok = encrypt("s3cret!")  # DPAPI (_HCIPWD2) on Windows, _HCIPWD1 elsewhere
-    assert tok.startswith(("_HCIPWD1:", "_HCIPWD2:")) and decrypt(tok) == "s3cret!"
+    if os.name == "nt":
+        tok = encrypt("s3cret!")  # DPAPI (_HCIPWD2)
+        assert tok.startswith("_HCIPWD2:") and decrypt(tok) == "s3cret!"
     legacy = _encrypt_v1("old")  # tokens made by 1.0.0 keep working everywhere
     assert legacy.startswith("_HCIPWD1:") and decrypt(legacy) == "old"

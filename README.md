@@ -138,7 +138,7 @@ hcitools -s <server[:port]> [-u <user>] [-p <token>] [-passthroughAuth]
 |---|---|---|
 | `-s` | Prism Central / Prism Element FQDN or IP (port 9440 assumed) | same |
 | `-u` | user name. Can be omitted if exactly one user (or an API key) is stored for the server | same |
-| `-p` | token from `hcitools encrypt` (a plain password works but prints a warning). If omitted: `HCITOOLS_PASSWORD`, then the OS credential store, then a prompt | same |
+| `-p` | on Windows, a string from `hcitools encrypt` (a plain password works but prints a warning). If omitted: `HCITOOLS_PASSWORD`, then the OS credential store, then a prompt | same |
 | `-passthroughAuth` | API key from `HCITOOLS_API_KEY` or the OS credential store, with no secret on the command line | Windows SSO |
 | `-apikey` | PC service-account API key given on the command line (prints a warning; prefer `cred add -apikey`) | – |
 | `-c` | `ExportAll2xlsx` (default), `ExportAll2csv`, `ExportAll2html`, `ExportAll2json`, `Export<Tab>2xlsx`, `Export<Tab>2csv`, … | same pattern |
@@ -170,7 +170,7 @@ hcitools cred add -s pc.lab -u svc_hcitools           # store a password in the 
 hcitools cred add -s pc.lab -apikey                   # store an API key;  cred list | remove | check
 hcitools trust -s pc.lab                              # pin a self-signed Prism certificate (shows it, asks to confirm)
 hcitools trust -s pc.lab -fingerprint AB:CD:...       # pin non-interactively, only if it matches;  trust -list | -remove
-hcitools encrypt                                      # RVToolsPasswordEncryption: DPAPI token on Windows
+hcitools encrypt                                      # Windows only: password string bound to your Windows account (DPAPI)
 hcitools merge -input "a.xlsx;b.xlsx" -output all.xlsx   # RVToolsMergeExcelFiles (adds a 'Source file' column)
 hcitools sendmail -SMTPserver smtp.corp -Mailto ops@corp -Mailfrom hcitools@corp -Attachment all.xlsx   # RVToolsSendMail: shows what will be sent, asks to confirm; TLS by default
 hcitools mock -api v4 -port 9440                      # demo Prism (admin / nutanix/4u, or API key demo-key)
@@ -232,7 +232,7 @@ Linux cron:
   1. **OS credential store** (`hcitools cred add`): Windows Credential Manager, macOS Keychain or Linux Secret Service. Scripts then contain no secret at all.
   2. **`hcitools encrypt` on Windows:** a `_HCIPWD2:` token protected by **DPAPI** and bound to the Windows account that created it.
   3. `HCITOOLS_PASSWORD` / `HCITOOLS_API_KEY` from a file only the job's user can read.
-  4. `_HCIPWD1:` tokens (Linux/macOS `encrypt`, or tokens made by 1.0.0): these only keep a password out of copied scripts, since another user on the same machine can recover it.
+  4. `_HCIPWD1:` strings made by older versions: still accepted, with a warning, because another user on the same machine can turn them back into the password. Since 2.3.2 `hcitools encrypt` refuses on Linux and macOS and points to `hcitools cred add`.
   5. Plain `-p` / `-apikey`: still works for compatibility, but prints a warning because it lands in shell history and the process list.
 * **GUI:**
   * Listens on 127.0.0.1 only. A non-loopback bind needs `-AllowRemote` and is HTTPS-only.

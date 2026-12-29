@@ -11,9 +11,10 @@ Preferred, in order of strength:
 2. ``_HCIPWD2:`` tokens from ``hcitools encrypt`` on Windows: protected with DPAPI
    and bound to the Windows user account (and its password), like RVTools'
    encrypted passwords but with OS-grade key management.
-3. ``_HCIPWD1:`` tokens (Linux/macOS ``encrypt``): only keep
-   a password out of copied scripts. The key derives from the machine ID and user
-   name, so another user on the same machine can recover it.
+3. ``_HCIPWD1:`` tokens: no longer created (since 2.3.2). Old ones are still read, with a warning,
+   because the key derives from the machine ID and user name, so another user on the same machine
+   can recover the password. On Linux/macOS ``hcitools encrypt`` refuses and points to the OS
+   credential store instead.
 """
 
 from __future__ import annotations
@@ -45,11 +46,20 @@ def is_token(value: str | None) -> bool:
     return bool(value) and value.startswith((PREFIX_V1, PREFIX_V2))
 
 
+WEAK_TOKEN_ADVICE = (
+    "save the password in this computer's password vault with "
+    "'hcitools cred add -s <server> -u <user>' and leave -p out of your script")
+
+
 def encrypt(password: str) -> str:
-    """Return the strongest token available on this OS."""
+    """Return a DPAPI token (Windows only). Other systems have no per-user key to bind a token to."""
     if os.name == "nt":
         return PREFIX_V2 + base64.b64encode(_dpapi_protect(password.encode("utf-8"))).decode()
-    return _encrypt_v1(password)
+    raise SecretError("on Linux and macOS a password string could be turned back into the password by other "
+                      "users of this computer, so HCITools no longer makes one - " + WEAK_TOKEN_ADVICE)
+
+
+_warned_v1 = False
 
 
 def decrypt(token: str) -> str:
@@ -65,6 +75,12 @@ def decrypt(token: str) -> str:
             raise SecretError("Password token was created by another Windows user or on another machine - "
                               "re-run 'hcitools encrypt' as this user") from exc
     if token.startswith(PREFIX_V1):
+        global _warned_v1
+        if not _warned_v1:
+            _warned_v1 = True
+            warn("this _HCIPWD1 password string can be turned back into the password by other users of this "
+                 "computer. It still works for now, but " + WEAK_TOKEN_ADVICE +
+                 ". If other people use this computer, consider changing that password.")
         return _decrypt_v1(token)
     return token
 

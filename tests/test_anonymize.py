@@ -162,11 +162,12 @@ def test_gui_export_can_anonymize(pc, tmp_path):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         gs._collect_job(state, {"server": pc, "user": "admin", "password": "nutanix/4u", "verify": False})
-        base = f"http://127.0.0.1:{httpd.server_address[1]}/api/export?fmt=json&tab=all&t=tok"
-        with urllib.request.urlopen(base + "&anon=1") as r:
+        base = f"http://127.0.0.1:{httpd.server_address[1]}/api/export?fmt=json&tab=all"
+        hdr = {"X-Token": "tok"}
+        with urllib.request.urlopen(urllib.request.Request(base + "&anon=1", headers=hdr)) as r:
             anon = r.read().decode()
             assert "127.0.0.1" not in r.headers["Content-Disposition"]
-        with urllib.request.urlopen(base) as r:
+        with urllib.request.urlopen(urllib.request.Request(base, headers=hdr)) as r:
             plain = r.read().decode()
         vm = state.inventory["vms"][0]["name"]
         assert vm in plain and vm not in anon

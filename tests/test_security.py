@@ -96,8 +96,16 @@ def test_gui_export_leaves_no_temp_files(tmp_path, monkeypatch):
         gs._collect_job(state, {"server": pc, "user": "admin", "password": "nutanix/4u", "verify": False})
         assert state.tabs, state.job
         for fmt in ("xlsx", "csv", "html", "json"):
-            with urllib.request.urlopen(f"{base}/api/export?fmt={fmt}&tab=all&t=tok") as r:
+            req = urllib.request.Request(f"{base}/api/export?fmt={fmt}&tab=all", headers={"X-Token": "tok"})
+            with urllib.request.urlopen(req) as r:
                 assert r.status == 200 and len(r.read()) > 100
+        # a key in the link itself is refused, so it can't end up in browser or download history
+        for path in ("/api/export?fmt=xlsx&tab=all&t=tok", "/api/status?t=tok", "/api/data?t=tok"):
+            try:
+                urllib.request.urlopen(base + path)
+                raise AssertionError(f"{path} accepted a key in the link")
+            except urllib.error.HTTPError as e:
+                assert e.code == 403
         leftovers = [p for p in Path(tmp_path).iterdir() if p.name.startswith("hciexp")]
         assert leftovers == []
         # and the API refuses requests without the session token

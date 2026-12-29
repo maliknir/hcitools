@@ -6,7 +6,7 @@
 Two styles are supported:
 
 1. RVTools-compatible switches, so existing scheduled scripts port with minimal edits:
-     hcitools -s pc.lab.local -u admin -p _HCIPWD1:... -c ExportAll2xlsx -d C:\\Exports -f inv.xlsx
+     hcitools -s pc.lab.local -u admin -p _HCIPWD2:... -c ExportAll2xlsx -d C:\\Exports -f inv.xlsx
      hcitools -s pc.lab.local -passthroughAuth -c ExportvInfo2csv -d /tmp
 
 2. Utility subcommands (equivalents of the helper .exe files shipped with RVTools):
@@ -319,21 +319,23 @@ def cmd_merge(argv) -> int:
 
 
 def cmd_encrypt(argv) -> int:
-    from .secret import encrypt, warn
+    from .secret import encrypt, warn, WEAK_TOKEN_ADVICE
 
     ap = argparse.ArgumentParser(
         prog="hcitools encrypt",
-        description="Encrypt a password for use with -p. Windows: DPAPI, bound to your Windows account. "
-                    "Linux/macOS: obfuscation only - prefer 'hcitools cred add'.")
+        description="Windows only: turn a password into a string for -p that only your Windows account can "
+                    "use (DPAPI). On Linux/macOS use 'hcitools cred add' instead.")
     ap.add_argument("password", nargs="?", help="password (prompted if omitted - safer)")
     a = ap.parse_args(argv)
+    if os.name != "nt":
+        print("Error: 'hcitools encrypt' is Windows-only. On Linux and macOS a password string could be turned "
+              "back into the password by other users of this computer.\nInstead, " + WEAK_TOKEN_ADVICE + ".",
+              file=sys.stderr)
+        return EXIT_USAGE
     if a.password:
         warn("passing the password as an argument leaves it in shell history; run 'hcitools encrypt' "
              "without arguments to be prompted")
     pwd = a.password or getpass.getpass("Password to encrypt: ")
-    if os.name != "nt":
-        warn("on Linux/macOS this token only keeps the password out of copied scripts; other users on this "
-             "machine could recover it. 'hcitools cred add' uses the OS keychain instead.")
     print(encrypt(pwd))
     return EXIT_OK
 

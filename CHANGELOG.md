@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [2.3.2] - 2026-12-29
+
+### Security
+- **No more recoverable password strings on Linux and macOS.** There, a string from `hcitools encrypt` could be turned back into the password by another user of the same computer. `hcitools encrypt` now refuses on Linux and macOS and points to `hcitools cred add` (the OS password vault). Windows is unchanged: its strings are bound to the Windows account (DPAPI). Old `_HCIPWD1` strings still work, with a warning asking you to move to the password vault.
+- **The GUI session key no longer appears in links.** Downloads send the key in a request header, so it isn't kept in the browser's download history, and the server refuses a key in a link. The key is also removed from the address bar after the page loads, so it doesn't stay in browser history. Refreshing still works.
+
 ## [2.3.1] - 2026-12-17
 
 ### Fixed
@@ -120,7 +126,8 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 - First release: RVTools-style tabs for Nutanix AHV via Prism Central v4 (v3 fallback) or Prism Element v2. Includes a GUI, an RVTools-compatible CLI, xlsx/csv/html/json exports, vHealth, merge, encrypt, sendmail, and a mock Prism Central.
 
-[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.3.1...HEAD
+[Unreleased]: https://github.com/maliknir/hcitools/compare/v2.3.2...HEAD
+[2.3.2]: https://github.com/maliknir/hcitools/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/maliknir/hcitools/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/maliknir/hcitools/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/maliknir/hcitools/compare/v2.1.1...v2.2.0
